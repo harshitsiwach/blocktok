@@ -1,0 +1,37 @@
+.cup-link svg, .panel-cup .eyebrow { color: var(--gold); }
+.arcade-dock .cup-link {
+  color: #fff5b9;
+  background: linear-gradient(125deg,#ffd85021,#ff9b181a);
+  box-shadow: inset 0 0 0 1px #ffe1643b;
+}
+.cup-link .short-label { display: none; }
+.panel-cup .segment { margin-bottom: .9em; }
+.panel-cup .poster { min-height: 10.1em; }
+.panel-cup .poster-info { width: 67%; }
+.poster-info .cup-clock { display: flex; gap: .37em; align-items: center; color: white; font-size: 1.06em; font-variant-numeric: tabular-nums; }
+.cup-clock svg { width: 1.09em; height: 1.09em; }
+.enter-cup { margin-top: .77em; }
+.pool {
+  background: radial-gradient(ellipse at 13% -25%,#ffb53132, transparent 82%), linear-gradient(135deg,#261d36,#111730);
+  border: 1px solid #ffce5a54;
+  border-radius: .9em;
+  margin: .96em 0;
+  padding: 1em;
+}
+.pool .eyebrow { font-size: .68em; }
+.pool strong { display: block; font: italic 870 clamp(20px, 4.7vw,1.6em) var(--display); color: #ffda62; margin: .31em 0 .24em; }
+.pool small { font-size: .58em; color: #fffae5; }
+.pool p { font-size: .82em; line-height: 1.43; font-weight: 500; color: #e5dce0; }
+.prize-split { display: inline-flex; gap: .9em; color: #c4cde3; font-size: .78em; white-space: nowrap; }
+.prize-split em { color: var(--gold); font-style: normal; }
+.panel-cup .section-title small { margin-left: auto; color: var(--muted); }
+.cup-scores i { width: auto; min-width: 1.64em; }
+.cup-scores li { gap: .56em; overflow-wrap: anywhere; }
+.cup-scores svg { flex-shrink: 0; }
+.cup-scores li:nth-child(2) svg { color: #ccdeff; }
+.cup-scores li:nth-child(3) svg { color: #ffa279; }
+.prize-info { color: var(--gold); font-weight: 700; margin-bottom: .57em; }
+@media (max-width: 1120px), (max-aspect-ratio: 1019/1000) {
+  .cup-link .long-label { display: none; }
+  .cup-link .short-label { display: inline; }
+}

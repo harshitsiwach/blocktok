@@ -1,0 +1,156 @@
+.sheet.panel-discover {
+  width: min(94vw, 44em);
+  background:
+    radial-gradient(ellipse at 72% 0%, #204a7b80, transparent 72%),
+    linear-gradient(155deg, #121e43, #070e24 70%);
+}
+.panel-discover header, .panel-player header { margin-bottom: 1.04em; }
+.panel-discover .segment { margin-bottom: .83em; }
+.panel-discover .segment button[aria-pressed="true"] { background: linear-gradient(150deg, #18657b,#25436b); color: #c8faff; }
+.discovery-tools, .discovery-tools div, .discovery-tools label { position: relative; display: flex; align-items: center; }
+.discovery-tools { gap: .62em; margin-bottom: 1.1em; }
+.discovery-tools div { flex: 1; min-width: 0; }
+.discovery-tools svg { position: absolute; width: 1.18em; color: var(--muted); pointer-events: none; }
+.discovery-tools div svg { left: .91em; }
+.discovery-tools label svg { right: .75em; }
+.discovery-tools div input, .discovery-tools select, .discovery-tools .secondary {
+  height: 3em;
+  min-height: 0;
+  font-size: .95em;
+  margin: 0;
+  border-radius: .84em;
+}
+.discovery-tools div input { padding: .6em .8em .6em 2.78em; min-width: 0; }
+.discovery-tools select {
+  appearance: none;
+  padding: 0 2.35em 0 1em;
+  border: 1px solid var(--hairline);
+  background: #1c2f57;
+  color: var(--ice);
+  font-family: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.discovery-tools .secondary { width: auto; font-size: .87em; }
+.discovery-tools .secondary[aria-pressed="true"] { background: #296582; border-color: var(--cyan); }
+.spotlight { position: relative; }
+.spotlight .poster { min-height: 14em; border-radius: 1.18em; padding: 1.65em 1.85em; }
+.spotlight .poster-info { width: 65%; }
+.spotlight .poster .eyebrow { color: #ffdc66; }
+.spotlight h3 { font-size: 2.5em; letter-spacing: -.02em; text-wrap: balance; }
+.spotlight .poster img { right: .5%; width: 45%; }
+.spotlight .poster.art-nova img { width: 64%; top: 6%; }
+.spotlight .poster p { font-size: .98em; }
+.spot-actions { display: flex; width: max-content; gap: 1.2em; margin-top: 1em; align-items: center; }
+.spot-actions .primary.small { margin: 0; }
+.spot-actions button:not(.primary) { font-size: .88em; gap: .26em; text-shadow: 0 1px 4px #000; }
+.activity {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: .48em;
+  padding: .48em .72em;
+  font-size: .76em;
+  bottom: .95em;
+  right: .95em;
+  color: #d1ffec;
+  background: #061632e0;
+  border: 1px solid #78ffe158;
+  border-radius: 1em;
+}
+.activity svg { color: #67ffc9; width: 1.22em; height: 1.22em; }
+.originals { display: flex; gap: .68em; }
+.originals button { flex: 1; display: grid; grid-template-columns: minmax(0,1fr); align-content: start; min-width: 0; font-size: .88em; gap: .48em; }
+.originals .thumb { width: 100%; aspect-ratio: 1.58; }
+.originals button:hover .thumb { border-color: var(--gold); }
+.studio-prompt {
+  width: 100%;
+  display: flex;
+  border: 1px dashed #80fef04a;
+  background: linear-gradient(125deg,#006a713b,#15415a36);
+  color: #b5ffed;
+  padding: 1.05em 1.17em;
+  font-size: .95em;
+  margin-top: 1.4em;
+  border-radius: .91em;
+}
+.studio-prompt svg:last-child { margin-left: auto; }
+.no-games {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: .95em;
+  padding: 2.25em 1em;
+  color: #bed3f5;
+}
+.no-games > svg { color: var(--cyan); width: 2.8em; height: 2.8em; }
+.no-games button { max-width: 16em; }
+.releases, .directory { display: grid; grid-template-columns: 1fr; gap: .48em; }
+.release, .person {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  padding: .74em;
+  gap: .72em;
+  min-width: 0;
+  border: 1px solid #aecaff26;
+  background: linear-gradient(130deg,#3e599c28,#27376130);
+  border-radius: 1em;
+  text-align: left;
+}
+.person img { width: 3.6em; border-radius: 30%; border: 1px solid #d6e5ff80; }
+.person span { display: grid; gap: .23em; min-width: 0; overflow-wrap: anywhere; }
+.person strong { display: flex; gap: .45em; align-items: center; }
+.person span b { color: var(--cyan); font-size: .87em; }
+.person strong svg { width: 1em; color: #ff749c; }
+.person small { font-size: .8em; color: #bed0ec; }
+.person > svg { color: var(--muted); margin-left: auto; }
+.release > div { min-width: 0; }
+.release .thumb { width: 4.05em; }
+.release-title { text-align: left; overflow-wrap: anywhere; font-weight: 700; }
+.release small { display: block; color: #bbcff3; font-size: .8em; margin-top: .26em; overflow-wrap: anywhere; }
+.release small .player-link { display: inline; text-align: left; overflow-wrap: anywhere; }
+.quick-play {
+  margin-left: auto;
+  flex-shrink: 0;
+  border-radius: 50%;
+  width: 2.6em;
+  height: 2.6em;
+  background: #ffd74821;
+  border: 1px solid #ffd74845;
+  color: var(--gold);
+}
+.quick-play svg { width: 1em; height: 1em; }
+.page-actions { padding-top: 1.16em; font-size: .91em; }
+.page-actions button { color: var(--cyan); padding: .7em 0; }
+.public-bio { font-size: .98em; color: var(--ice); line-height: 1.55; margin-top: .91em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.panel-player .game-row b { margin-left: auto; font: italic 900 1.21em var(--display); color: var(--gold); }
+.panel-player .share-link b { font-size: .94em; letter-spacing: .02em; overflow-wrap: anywhere; }
+.panel-player .share-link button { flex: none; }
+@media (min-width: 690px) {
+  .panel-discover :is(.releases, .directory) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 600px) {
+  .discovery-tools div input { font-size: 16px; height: 2.72em; padding-left: 2.25em; }
+  .discovery-tools select { height: 44px; font-size: .9em; }
+  .spotlight .poster { min-height: 12.8em; padding: 1.05em; }
+  .spotlight h3 { font-size: 1.82em; }
+  .spotlight .poster.art-nova img { top: 19%; }
+  .spotlight .poster img { right: -2%; width: 45%; }
+  .spotlight .poster-info { width: 64%; }
+  .spotlight .poster p { font-size: .88em; }
+  .spotlight .poster h3 { max-width: 91%; }
+  .spot-actions { gap: .72em; }
+  .spot-actions .primary.small { padding-inline: .95em; }
+  .activity { font-size: .69em; right: .65em; top: .65em; bottom: auto; }
+  .originals { gap: .46em; }
+  .originals button { font-size: .82em; line-height: 1.16; text-align: center; justify-items: center; }
+  .originals .thumb { aspect-ratio: 1; }
+  .discover-tabs button { font-size: .86em; }
+}
+@media (max-height: 460px) and (min-aspect-ratio: 13/10) {
+  .panel-discover .spotlight .poster { min-height: 0; padding: .9em 1.4em; }
+  .panel-discover .spotlight h3 { font-size: 1.8em; }
+  .panel-discover .spot-actions { margin-top: .68em; }
+  .panel-discover .discovery-tools { margin-bottom: .75em; }
+}

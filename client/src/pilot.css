@@ -1,0 +1,99 @@
+img[data-color="1"] { filter: hue-rotate(126deg) saturate(1.15); }
+img[data-color="2"] { filter: hue-rotate(-50deg) saturate(1.42); }
+img[data-color="3"] { filter: hue-rotate(258deg) saturate(1.28); }
+img[data-color="4"] { filter: hue-rotate(52deg) saturate(1.22); }
+.pilot-badge {
+  position: relative;
+  display: flex;
+  gap: 1.25em;
+  align-items: center;
+  border-radius: 1.1em;
+  padding: 1.25em;
+  border: 1px solid #d1e0ff47;
+  background: linear-gradient(110deg, #09143594, #02112ce0 52%, #16204944), url('/orbit.webp') center 61% / cover;
+}
+.pilot-badge img {
+  width: 5.15em;
+  border-radius: 32%;
+  transform: rotate(-5deg);
+  border: 2px solid #eff4ffac;
+  box-shadow: 0 6px 20px #0108258a;
+}
+.pilot-badge h3 { font: italic 900 1.7em/1.08 var(--display); text-transform: uppercase; margin: .15em 0; overflow-wrap: anywhere; }
+.pilot-badge .eyebrow { font-size: .69em; color: var(--gold); }
+.pilot-handle { font-size: .88em; color: #d7ecff; overflow-wrap: anywhere; }
+.pilot-stats {
+  margin: 1.1em 0;
+  display: flex;
+  align-items: stretch;
+  border-block: 1px solid #aec6fb30;
+  padding: 1em 0;
+}
+.pilot-stats span { flex: 1; display: grid; color: #c4d2ef; gap: .35em; font-size: .78em; text-align: center; }
+.pilot-stats span+span { border-left: 1px solid var(--hairline); }
+.pilot-stats b { color: white; font: italic 900 1.82em/1 var(--display); }
+.pilot-stats span:last-child b { color: var(--gold); }
+.profile-links { margin: 1em 0; font-size: .86em; }
+.profile-links > * { display: flex; gap: .43em; align-items: center; }
+.profile-links span { color: #87fbc6; }
+.profile-links svg { width: 1.26em; height: 1.26em; }
+.profile-links button, .player-link { color: var(--cyan); font-weight: 700; }
+.rankings .player-link { overflow-wrap: anywhere; min-width: 0; }
+.pilot-form label { display: block; margin: 1em 0 .35em; }
+.pilot-form textarea {
+  display: block;
+  width: 100%;
+  font: inherit;
+  background: #040b20ab;
+  border: 1px solid var(--hairline);
+  color: white;
+  border-radius: 12px;
+  padding: .85em;
+  resize: vertical;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.pilot-form textarea:focus-visible { outline: 3px solid var(--cyan); outline-offset: 3px; }
+.pilot-form .primary { margin-top: 1.1em; }
+.pilot-input { position: relative; }
+.pilot-input b, .pilot-input button { position: absolute; inset-block: 0; display: flex; align-items: center; justify-content: center; width: 3em; }
+.pilot-input b { left: 0; color: var(--cyan); pointer-events: none; }
+.pilot-input button { right: 0; color: var(--muted); }
+.sheet .pilot-input #password { padding-right: 3em; }
+.sheet .pilot-input #handle { padding-left: 2.45em; }
+.sync-copy {
+  display: flex;
+  gap: .88em;
+  margin: 1.2em 0;
+  font-size: .92em;
+  line-height: 1.52;
+  color: #d4e2ff;
+}
+.sync-copy svg { color: var(--cyan); flex: none; width: 1.8em; height: 1.8em; }
+.suit-palette { margin-top: .88em; }
+.suit-palette div { display: flex; gap: .45em; }
+.suit-palette button { width: 2.32em; border-radius: 36%; position: relative; opacity: .64; }
+.suit-palette img { width: 100%; border-radius: inherit; }
+.suit-palette button[aria-pressed="true"] { outline: 2px solid var(--gold); outline-offset: 1px; opacity: 1; }
+.suit-palette svg { position: absolute; right: -.22em; bottom: -.16em; width: 1em; height: 1em; background: var(--gold); color: var(--ink); border-radius: 50%; }
+.account-alert {
+  position: absolute;
+  bottom: 15%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 32rem);
+  background: #0b183b;
+  border-radius: 1em;
+  border: 1px solid #ffca2977;
+  padding: .8em;
+  z-index: 4;
+}
+@media (max-width: 480px), (max-height: 700px) {
+  .sheet:is(.panel-profile, .panel-auth, .panel-player, .panel-discover) { font-size: clamp(13px,3.65vw,15px); padding: 1.15em; }
+  .pilot-badge { padding: .95em; gap: .95em; }
+  .pilot-badge img { width: 4.6em; }
+  .pilot-badge h3 { font-size: 1.45em; }
+  .pilot-form textarea { font-size: 16px; }
+  .suit-palette button { width: min(8.2vw, 38px); }
+  .suit-palette div { gap: .55em; }
+}

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 616 277">
+  <defs>
+    <linearGradient id="ice" x2=".12" y2="1">
+      <stop stop-color="#fff"/><stop offset=".52" stop-color="#fff"/><stop offset="1" stop-color="#c0deff"/>
+    </linearGradient>
+    <linearGradient id="solar" x2=".08" y2="1">
+      <stop stop-color="#ffef53"/><stop offset=".58" stop-color="#ffc112"/><stop offset="1" stop-color="#ff9309"/>
+    </linearGradient>
+    <linearGradient id="shadow" x2="0" y2="1">
+      <stop stop-color="#3856a5"/><stop offset="1" stop-color="#293867"/>
+    </linearGradient>
+    <g id="nova" fill-rule="evenodd">
+      <path d="M0 112V0H42L87 60V0H124V112H83L37 52V112Z"/>
+      <path d="M165 0H235Q263 0 263 28V80Q263 112 231 112H161Q133 112 133 84V32Q133 0 165 0ZM181 31Q173 31 173 39V74Q173 81 181 81H216Q223 81 223 74V39Q223 31 216 31Z"/>
+      <path d="M263 0H307L335 76 364 0H408L357 112H310Z"/>
+      <path d="M368 112 421 0H475L527 112H482L475 94H423L436 66H464L447 26 411 112Z"/>
+      <path d="M-56 0H8V13H-22ZM-74 23H8V34H-40ZM-44 44H7V53H-17Z"/>
+    </g>
+    <g id="rush" fill-rule="evenodd">
+      <path d="M0 0H98Q127 0 127 27V46Q127 67 103 70L133 112H84L58 75H40V112H0ZM40 29V49H80Q87 49 87 42V36Q87 29 80 29Z"/>
+      <path d="M136 0H177V71Q177 81 187 81H214Q224 81 224 71V0H265V81Q265 112 231 112H167Q136 112 136 81Z"/>
+      <path d="M307 0H399L388 30H320Q314 30 314 36Q314 41 321 42L369 46Q398 49 398 73V81Q398 112 366 112H267L278 81H350Q357 81 357 76Q357 71 350 70L302 66Q274 63 274 40V30Q274 0 307 0Z"/>
+      <path d="M408 0H448V39H492V0H532V112H492V72H448V112H408Z"/>
+      <path d="M-31 78H7V88H-8ZM-18 98H8V108H-1Z"/>
+    </g>
+    <path id="spark" d="M0-19 3-3 25 0 3 3 0 19-3 3-25 0-3-3Z"/>
+  </defs>
+  <g transform="translate(79 15) skewX(-14)">
+    <use href="#nova" y="8" fill="url(#shadow)"/>
+    <use href="#nova" y="4" fill="#7194d4"/>
+    <use href="#nova" fill="url(#ice)"/>
+    <use href="#rush" y="133" fill="#702f0e"/>
+    <use href="#rush" y="129" fill="#d46009"/>
+    <use href="#rush" y="124" fill="url(#solar)"/>
+    <path fill="#fff" opacity=".46" d="M0 124h99l9 2H0Zm136 0h41v2h-41Zm88 0h41v2h-41Zm70 2 15-2h90l-1 2Zm114-2h40v2h-40Zm84 0h40v2h-40Z"/>
+  </g>
+  <use href="#spark" transform="translate(217 18) scale(.81)" fill="#fff"/>
+  <use href="#spark" transform="translate(533 139) scale(1.1)" fill="#fffbd3"/>
+</svg>

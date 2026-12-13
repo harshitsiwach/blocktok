@@ -1,0 +1,38 @@
+.network { text-align: left; gap: .8em; }
+.network .chain-logo { width: 2.65em; height: 2.65em; flex-shrink: 0; }
+.network small { display: block; font-weight: 500; margin-top: .29em; color: #c0cce6; }
+.safety, .claim-note, .wallet-error { font-size: .89em; color: #c5d1ee; font-weight: 500; line-height: 1.47; }
+.safety { display: flex; gap: .65em; }
+.safety svg { color: var(--cyan); width: 1.5em; flex-shrink: 0; }
+.wallet-error { background: #ffc35312; color: #ffdb99; border-radius: .81em; padding: 1em; margin-bottom: 1em; }
+.wallet-error a, .receipt { text-decoration: none; display: flex; align-items: center; gap: .53em; color: var(--cyan); font-weight: 700; margin-top: .8em; }
+.wallet-error svg, .receipt svg { height: 1em; width: 1em; }
+.tickets {
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  color: var(--gold);
+  font: italic 870 1.33em var(--display);
+  padding: .88em;
+  margin-bottom: 1em;
+  background: linear-gradient(115deg,#fec32b24, #7168b32e);
+  border-radius: .77em;
+}
+.tickets > svg { transform: rotate(-22deg); width: 1.38em; height: 1.38em; }
+.tickets button, .connected button { color: var(--muted); padding: .34em; margin-left: auto; border-radius: 6px; }
+.tickets button { font-size: .71em; }
+.connected { margin: .82em 0; }
+.reward-options { display: flex; gap: 8px; }
+.reward-options button {
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  padding: 1em .48em;
+  background: #ffffff0a;
+  border: 1px solid var(--hairline);
+  border-radius: .84em;
+  flex: 1;
+  font-weight: 700;
+}
+.claim-note { margin: 1.24em 0; }
+.receipt { justify-content: center; font-size: .89em; margin-top: 1.19em; }

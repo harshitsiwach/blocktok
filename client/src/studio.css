@@ -1,0 +1,58 @@
+.panel-studio .section-title + .note { margin-top: -.13em; }
+.remix-tools { margin: 1em 0; }
+.remix-tools button { padding: .5em 0; }
+.step-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--steps),1fr);
+  gap: .44em .17em;
+  padding: .64em .47em;
+  border-radius: .75em;
+  background: #050b20b5;
+  border: 1px solid #5f76be59;
+}
+.step { display: grid; gap: .16em; }
+.step small { color: var(--muted); font-size: .74em; text-align: center; padding-top: .16em; }
+.step button { height: clamp(24px,3.48dvh,39px); border-radius: .38em; background: #6d90df1f; }
+.step button i { width: .32em; height: .32em; border-radius: 50%; background: #abc5ff45; }
+.step button:nth-child(1) { --tone: #48ebff; }
+.step button:nth-child(2) { --tone: #ff76a7; }
+.step button:nth-child(3) { --tone: #c3ff5a; }
+.step button:nth-child(4) { --tone: #ffb946; }
+.step button:nth-child(5) { --tone: #ad9eff; }
+.step [aria-pressed=true] {
+  background: linear-gradient(#ffffff7a, transparent), var(--tone);
+  box-shadow: 0 0 10px color-mix(in srgb,var(--tone) 32%,transparent), inset 0 -3px #0c102d3b;
+}
+.step [aria-pressed=true] i { width: 45%; height: .29em; background: #14152e8f; border-radius: 1em; }
+.grid-beat .step button { height: clamp(21px, 2.9dvh, 32px); }
+.reef-editor { display: flex; align-items: center; justify-content: center; gap: 1.1em; }
+.brushes { display: grid; gap: .5em; }
+.brushes button { position: relative; width: 2.8em; aspect-ratio: 1; border-radius: 50%; }
+.brushes [aria-pressed=true] { outline: 2px solid var(--gold); outline-offset: 2px; }
+.brushes svg { position: absolute; bottom: 0; right: 0; color: var(--ink); border-radius: 50%; background: var(--gold); width: 1.05em; height: 1.05em; }
+.pearl { width: 100%; aspect-ratio: 1; background: url('/arcade/pearls.webp') no-repeat; background-size: 500% 100%; }
+.reef-board {
+  display: grid;
+  width: min(75%, 33dvh, 18.8em);
+  min-width: 13em;
+  grid-template-columns: repeat(6,1fr);
+  padding: .35em;
+  border-radius: .92em;
+  background: linear-gradient(155deg,#1358a0,#110956);
+  border: 1px solid #9cfff9ad;
+}
+.reef-board button { padding: 4%; border-radius: .76em; }
+@media (min-width: 850px) and (min-height: 580px) {
+  .sheet.panel-studio:has(.editor) { width: min(94vw, 55em); }
+  .editor { display: grid; grid-template-columns: 1fr 1.22fr; column-gap: 1.7em; margin-top: 1.18em; }
+  .editor > * { grid-column: 1; min-width: 0; }
+  .editor .step-grid, .editor .reef-editor { grid-column: 2; grid-row: 1 / span 11; align-self: center; }
+  .editor .game-strip, .editor .section-title + input { margin: 0; }
+  .editor .section-title { margin: .83em 0 .48em; }
+  .editor .note { margin-bottom: .62em; }
+  .editor .step button { height: clamp(28px, 4.9dvh, 49px); }
+  .editor .reef-board { width: 76%; }
+}
+@media (max-width: 849px) {
+  .editor .action-pair { position: sticky; bottom: -.8em; background: #0c1531; padding: .68em 0; margin-bottom: -.6em; }
+}

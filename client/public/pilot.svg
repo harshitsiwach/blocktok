@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="sky" x2=".75" y2="1">
+      <stop stop-color="#2b539b"/><stop offset="1" stop-color="#0e183c"/>
+    </linearGradient>
+    <linearGradient id="metal" x2=".24" y2="1">
+      <stop stop-color="#fff"/><stop offset=".57" stop-color="#ddeeff"/><stop offset="1" stop-color="#788bc0"/>
+    </linearGradient>
+    <linearGradient id="lens" x2=".25" y2="1">
+      <stop stop-color="#17d7ff"/><stop offset=".26" stop-color="#177edd"/><stop offset=".68" stop-color="#102957"/><stop offset="1" stop-color="#07132e"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h100v100H0Z"/>
+  <path fill="#549cff" opacity=".26" d="M-20 49 50 0h30L0 56v5L88 0h6L-2 67Z"/>
+  <path fill="#ffe052" d="M80 16h4v4h-4zM8 52h3v3H8zM91 66h3v3h-3z"/>
+  <g stroke="#081530" stroke-linejoin="round" stroke-width="3.7">
+    <path fill="url(#metal)" d="m3 106 6-15 23-12 34-5 17 10 11 22Z"/>
+    <path fill="#14244c" d="M25 77v8l18 14h20l12-13-5-13Z"/>
+    <path fill="url(#metal)" d="M19 50Q18 9 54 9q29 1 33 30l-4 21-10 19-16 8-24-6-11-14Z"/>
+  </g>
+  <path fill="#ffac0d" d="M47 11q18 0 25 24l-13 3Q53 16 42 13Z"/>
+  <path fill="#ff760a" d="m16 91 11-6 14 15H30zm57 9 8-13 5 5-4 8Z"/>
+  <path fill="#07142f" d="M31 46q14-16 52-16l5 6 1 15-9 16-19 1-26-8Z"/>
+  <path fill="url(#lens)" d="M38 47q16-13 44-13l2 5-1 12-7 9-16 3-22-7Z"/>
+  <path fill="#92fbff" d="M40 47q20-14 41-12l-1 2-17 3-17 10Z"/>
+  <path fill="#fff" opacity=".82" d="M70 39h7L56 56l-3-4Z"/>
+  <path fill="#536999" d="m43 60 20 8 12-3-3 10-13 6-12-6Z"/>
+  <path fill="#e7f8ff" d="m46 62 15 4 16-4-4 9-14 4-10-4Z"/>
+  <path stroke="#092044" stroke-width="2" d="m59 70 12-3m-14 7 13-3"/>
+  <path fill="#53679a" stroke="#0b1630" stroke-width="3" d="m16 45 12-5 8 5 2 22-10 5-12-8Z"/>
+  <path fill="#ffb617" d="m19 48 9-4 5 3 1 16-7 4-7-5Z"/>
+  <path fill="#fffcd4" d="m19 49 8-4v4l-7 3Z"/>
+</svg>
