@@ -12,7 +12,7 @@ import { CupPanel } from './Cup.tsx'
 import { Discover, PlayerPage } from './Discover.tsx'
 import { Duels } from './Duels.tsx'
 import { Feed, initialGame } from './Feed.tsx'
-import { Chrome, Cover } from './Lobby.tsx'
+import { Brand, Chrome, Cover } from './Lobby.tsx'
 import { Menus } from './Menus.tsx'
 import { Login, ProfileEditor } from './Pilot.tsx'
 import { load, picks, save, type Panel } from './profile.ts'
@@ -71,7 +71,7 @@ function App({ player, switchPlayer }: AppProps) {
   }, [audio])
 
   useEffect(() => {
-    document.title = `${games[game].name} | Orbital Arcade`
+    document.title = `${games[game].name} | BlockTok`
     if (game === 'nova') world.current ??= createView(canvas.current!)
   }, [game])
 
@@ -324,7 +324,7 @@ function Arcade() {
   useEffect(() => {
     void api<PilotAccount | null>('account', undefined, 2500).then(setPlayer).catch(() => setPlayer(null))
   }, [])
-  if (player === undefined) return <div className="curtain" role="status"><b className="flash">Orbital Arcade</b></div>
+  if (player === undefined) return <div className="curtain" role="status"><Brand/></div>
   return <App key={player?.handle ?? ''} player={player} switchPlayer={setPlayer}/>
 }
 

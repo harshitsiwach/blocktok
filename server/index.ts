@@ -57,7 +57,7 @@ const port = Number(process.env.PORT || 5173)
 server.listen(port, host, () => {
   const bound = server.address()
   const listening = bound && typeof bound !== 'string' ? bound.port : port
-  console.log(`Orbital Arcade: http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${listening}`)
+  console.log(`BlockTok: http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${listening}`)
   if (host === '0.0.0.0' && !fly) {
     for (const addr of Object.values(networkInterfaces()).flat()) {
       if (addr?.family === 'IPv4' && !addr.internal) console.log(`On your Wi-Fi: http://${addr.address}:${listening}`)

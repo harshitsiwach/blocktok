@@ -1,4 +1,4 @@
-# Orbital Arcade
+# BlockTok
 
 Swipe through five original games, discover community creations, follow pilots, challenge a friend or enter the Weekly Cup. Tap **Play now** on any cover; no registration or wallet is needed. Each game has its own leaderboard. An optional player account carries your progress and **testnet-only** reward tickets between devices.
 
@@ -95,20 +95,20 @@ The API allows one redemption per pilot and per receiving wallet per UTC day, ca
 
 ### Public HTTPS on Fly.io
 
-The included `Dockerfile` and `fly.toml` target **one** shared-CPU Machine with 512 MB RAM in Singapore (`sin`), a 1 GB `orbital_data` volume mounted at `/data`, and managed TLS with HTTP-to-HTTPS redirects. The Machine can stop when idle and start on demand, so the first visit may take longer. This is a single-instance pilot, not a highly available cluster. Review [Fly.io pricing](https://fly.io/pricing/) first: builds, compute, storage and traffic can incur charges even without real payouts.
+The included `Dockerfile` and `fly.toml` target **one** shared-CPU Machine with 512 MB RAM in Singapore (`sin`), a 1 GB `blocktok_data` volume mounted at `/data`, and managed TLS with HTTP-to-HTTPS redirects. For an existing deployment, keep the original volume name in `mounts.source`. The Machine can stop when idle and start on demand, so the first visit may take longer. This is a single-instance pilot, not a highly available cluster. Review [Fly.io pricing](https://fly.io/pricing/) first: builds, compute, storage and traffic can incur charges even without real payouts.
 
-Use the [Fly CLI](https://docs.fly.io/launch/install-flyctl/) from the project root. Replace `your-unique-arcade` with an available app name. The first two commands sign in and check the configuration; the next two create a public service and deploy it.
+Use the [Fly CLI](https://docs.fly.io/launch/install-flyctl/) from the project root. Replace `your-blocktok-app` with an available app name. The first two commands sign in and check the configuration; the next two create a public service and deploy it.
 
 ```sh
 flyctl auth login
-flyctl config validate --strict --app your-unique-arcade
-flyctl apps create your-unique-arcade
-flyctl deploy --app your-unique-arcade --remote-only --ha=false
-flyctl status --app your-unique-arcade
+flyctl config validate --strict --app your-blocktok-app
+flyctl apps create your-blocktok-app
+flyctl deploy --app your-blocktok-app --remote-only --ha=false
+flyctl status --app your-blocktok-app
 ```
 
 - The remote build uses only the application source, public assets, package manifests and build configuration. `.dockerignore` excludes local SQLite data, `.env` files, screenshots, tests and installed dependencies. No Git remote is required. The public service starts with a **new database** at `/data/arcade/nova.sqlite`, not a copy of your local accounts or scores.
-- Check `https://your-unique-arcade.fly.dev/healthz` for `{"ok":true}`. Open `https://your-unique-arcade.fly.dev` in two browsers and verify sign-in, a shared profile and a published game. Later releases use the same deploy command and volume. Back up SQLite with a consistent snapshot before migrations and test restoration.
+- Check `https://your-blocktok-app.fly.dev/healthz` for `{"ok":true}`. Open `https://your-blocktok-app.fly.dev` in two browsers and verify sign-in, a shared profile and a published game. Later releases use the same deploy command and volume. Back up SQLite with a consistent snapshot before migrations and test restoration.
 - On Fly, the server accepts HTTPS forwarded by Fly Proxy and uses `Fly-Client-IP` for rate limits. Do not simulate Fly's environment variables on a public direct HTTP listener. Guest and login cookies are `Secure` behind HTTPS. The internal health check is separate from player requests.
 - Both treasuries default to **offline**. If enabled later, set only dedicated testnet keys as private runtime secrets in the hosting dashboard. Do not put credentials in the image, build arguments, client environment, public repository or chat.
 

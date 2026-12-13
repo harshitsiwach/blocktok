@@ -5,6 +5,10 @@ import { missions } from '../../shared/progress.ts'
 import { format, level, type Panel, type Profile } from './profile.ts'
 import { ships } from './scene/craft.ts'
 
+export function Brand() {
+  return <span className="blocktok"><img src="/blocktok.svg" alt="" draggable={false}/>Block<span>Tok</span></span>
+}
+
 export function Crystal() {
   return <img className="crystal" src="/crystal.svg" alt="crystals" draggable={false} />
 }
@@ -43,7 +47,7 @@ export function Chrome({ profile: p, color, wallet, reward, open, mute }: Chrome
           <span className="level">LVL {level(p.xp)}<i><b style={{ width: `${p.xp % 1000 / 10}%` }} /></i></span>
         </span>
       </button>
-      <nav className="arcade-dock" aria-label="Arcade">
+      <nav className="arcade-dock" aria-label="BlockTok">
         <button className="pick-link" onClick={() => open('picks')}><Sparkles/>For you</button>
         <button className="explore-link" onClick={() => open('discover')}><Compass/>Discover</button>
         <button className="duel-link" onClick={() => open('duels')}><UsersRound/>Duels</button>
@@ -118,7 +122,7 @@ export function Cover({ profile: p, game, ship, resume, best, open, cycle, play,
   return <div className="lobby">
     {game !== 'nova' && <img className="hero-art" src={`/arcade/${game}-hero.webp`} alt="" draggable={false}/>}
     <section className="launch">
-      <div className="edition"><b>0{position}</b> / 05 <i/>{games[game].genre}
+      <div className="edition"><Brand/><b>0{position}</b> / 05 <i/>{games[game].genre}
         <Favorite profile={p} game={game} toggle={toggle}/>
       </div>
       <h1><Wordmark game={game}/></h1>

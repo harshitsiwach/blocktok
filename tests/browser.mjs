@@ -117,7 +117,8 @@ async function visitArcade(page, mobile, shot) {
   await swipe('beat')
   const track = new BeatFlux(await playGame('beat'))
   await shot('beat-play')
-  await page.getByText('0:49',{exact:true}).waitFor()
+  // Catch the clock change on a frame; locator polling can miss the first beat's hit window.
+  await page.waitForFunction(() => document.querySelector('.clock')?.textContent === '0:49')
   const pad = beatKeys[track.notes[0].lane]
   await page.waitForTimeout(428)
   if (mobile) await press(`Beat ${pad}`)
@@ -154,7 +155,7 @@ async function wallet(page, mobile) {
     : evm.address
   await page.exposeFunction('testSign', async bytes => {
     const msg = Buffer.from(bytes)
-    assert.match(msg.toString(), /^Orbital Arcade \| Testnet reward/)
+    assert.match(msg.toString(), /^BlockTok \| Testnet reward/)
     return mobile ? [...sign(null, msg, solana.privateKey)] : evm.signMessage(msg)
   })
   await page.addInitScript(({ mobile, address }) => {

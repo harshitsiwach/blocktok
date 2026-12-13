@@ -120,7 +120,7 @@ export function rewards(api: Router, db: DatabaseSync, now: () => number, treasu
       ? `${games[ticket.game].name} Weekly Cup #${ticket.prize.place} (${utcDay(ticket.prize.week)}) prize`
       : `one ${games[ticket.game].name} ticket`
     const message = [
-      'Orbital Arcade | Testnet reward', '',
+      'BlockTok | Testnet reward', '',
       `Redeem ${source} for ${rewardAmount(network,ticket.units)} test ${chain.symbol} on ${chain.name}.`,
       'This message does not authorize spending or grant token approvals.',
       `Recipient: ${to}`, `Ticket: ${ticket.id}`, `Nonce: ${nonce}`, `Expires: ${new Date(expires).toISOString()}`,

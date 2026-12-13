@@ -89,7 +89,7 @@ function GameResults({ path, launch, open, page, setPage, feed, filtered }: Brow
     <div className="spotlight">
       <GameArt game={feature.game}>
         <div className="poster-info">
-          <span className="eyebrow">{remix ? <><Blocks/>{games[feature.game].name} remix</> : <><Globe2/>Arcade original</>}</span>
+          <span className="eyebrow">{remix ? <><Blocks/>{games[feature.game].name} remix</> : <><Globe2/>BlockTok original</>}</span>
           <h3>{title}</h3>
           <p>{remix ? <Byline remix={remix} open={open}/> : games[feature.game].genre} &middot; {plays(feature.plays)}</p>
           <div className="spot-actions">
@@ -104,7 +104,7 @@ function GameResults({ path, launch, open, page, setPage, feed, filtered }: Brow
       </span>}
     </div>
     {!!otherGames.length && <>
-      <div className="section-title">Arcade originals</div>
+      <div className="section-title">BlockTok originals</div>
       <div className="originals">{otherGames.map(({game}) => <button key={game} onClick={() => launch(game,{ type:'solo' })}>
         <GameArt game={game}/>{games[game].name}
       </button>)}</div>
@@ -148,7 +148,7 @@ export function Discover({ initial, launch, open, signedIn }: Props) {
       <button className="primary" onClick={() => open('auth','login')}>Sign in</button>
     </div> : <>
       <div className="discovery-tools">
-        <div><Search/><input type="search" aria-label="Search arcade" autoComplete="off" spellCheck={false}
+        <div><Search/><input type="search" aria-label="Search BlockTok" autoComplete="off" spellCheck={false}
           maxLength={64} placeholder={people ? 'Find pilots' : 'Search'} value={query} onChange={e => setQuery(e.target.value)}/></div>
         {people ? signedIn && <button className="secondary" aria-pressed={following}
           onClick={() => { setPage(0); setFollowing(!following) }}>My follows</button>

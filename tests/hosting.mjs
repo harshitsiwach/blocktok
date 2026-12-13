@@ -35,8 +35,8 @@ async function start() {
       DATA_DIR: data.path, NOVA_BASE_KEY: '', NOVA_SOLANA_KEY: '' },
   })
   for await (const line of createInterface({ input: app.stdout })) {
-    if (!line.startsWith('Orbital Arcade: ')) continue
-    const url = new URL(line.slice('Orbital Arcade: '.length))
+    if (!line.startsWith('BlockTok: ')) continue
+    const url = new URL(line.slice('BlockTok: '.length))
     port = url.port
     assert.equal((await fetch(`${url}healthz`)).status,200)
     return
@@ -151,7 +151,7 @@ try {
   await tap('Discover')
   await tap('Following')
   await phone.getByLabel('Game genre').selectOption('stack')
-  await phone.getByLabel('Search arcade').fill('ladder')
+  await phone.getByLabel('Search BlockTok').fill('ladder')
   await phone.waitForResponse(r => r.url().includes('q=ladder'))
   await tap('Play Cloud Ladder')
   assert.equal(await phone.locator('.mode-tag').innerText(),'CLOUD LADDER')
