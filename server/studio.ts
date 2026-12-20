@@ -6,6 +6,22 @@ import { gameIds, games, isGame } from '../shared/catalog.ts'
 import { validLayout } from '../shared/layout.ts'
 import { ensurePilot, fail, PAGE_SIZE, pilot, search, shareCode } from './requests.ts'
 
+const selection = `
+  SELECT r.code, r.game, r.title, COALESCE(p.name, r.author) AS author, p.handle, r.listed, r.layout, r.owner = ? AS mine,
+    (SELECT COUNT(*) FROM runs WHERE remix = r.code AND finished IS NOT NULL) AS plays,
+    (SELECT COALESCE(MAX(score), 0) FROM runs WHERE remix = r.code AND pilot = ?) AS best`
+const source = ' FROM remixes r LEFT JOIN players p ON p.id = r.owner'
+function card(row: Record<string, unknown>) {
+  return { ...row, handle: row.handle ?? undefined, mine: !!row.mine, listed: !!row.listed, layout: JSON.parse(String(row.layout)) } as Remix
+}
+
+export function feedReleases(db: DatabaseSync, owner: string, following: boolean, offset: number) {
+  const rows = db.prepare(`${selection}, p.color${source} WHERE r.listed = 1
+    ${following ? 'AND EXISTS (SELECT 1 FROM follows WHERE follower = ? AND creator = r.owner)' : ''}
+    ORDER BY r.rowid DESC LIMIT ? OFFSET ?`).all(owner,owner,...(following ? [owner] : []),PAGE_SIZE+1,offset)
+  return rows.map(({ color, ...row }) => ({ remix: card(row), color: Number(color) }))
+}
+
 export function studio(api: Router, db: DatabaseSync, now: () => number) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS remixes (
@@ -16,14 +32,6 @@ export function studio(api: Router, db: DatabaseSync, now: () => number) {
     CREATE INDEX IF NOT EXISTS remix_scores ON runs(remix, pilot, score DESC) WHERE remix IS NOT NULL;
     CREATE INDEX IF NOT EXISTS recent_players ON runs(remix, finished, pilot) WHERE finished IS NOT NULL;
   `)
-  const selection = `
-    SELECT r.code, r.game, r.title, COALESCE(p.name, r.author) AS author, p.handle, r.listed, r.layout, r.owner = ? AS mine,
-      (SELECT COUNT(*) FROM runs WHERE remix = r.code AND finished IS NOT NULL) AS plays,
-      (SELECT COALESCE(MAX(score), 0) FROM runs WHERE remix = r.code AND pilot = ?) AS best`
-  const source = ' FROM remixes r LEFT JOIN players p ON p.id = r.owner'
-  function card(row: Record<string, unknown>) {
-    return { ...row, handle: row.handle ?? undefined, mine: !!row.mine, listed: !!row.listed, layout: JSON.parse(String(row.layout)) } as Remix
-  }
   api.get('/remixes', (req, res) => {
     const owner = pilot(req)
     const mine = req.query.scope === 'mine'

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, Check, ChevronRight, Copy, ListRestart, Sparkles } from 'lucide-react'
 import { VALID_CODE, type Ranking } from '../../shared/api.ts'
 import { gameIds, games, type GameId } from '../../shared/catalog.ts'
@@ -8,7 +8,7 @@ import { picks, type OpenPanel, type Profile } from './profile.ts'
 import type { Launch } from './session.ts'
 import './arcade.css'
 
-export function useBoard<T>(path: string, interval = 0) {
+export function useBoard<T>(path: string, interval = 0, refreshKey?: unknown) {
   const [data, set] = useState<T>()
   const [error, warn] = useState('')
   const [version, update] = useState(0)
@@ -28,8 +28,9 @@ export function useBoard<T>(path: string, interval = 0) {
     }
     void load()
     return () => { live = false; clearTimeout(timer) }
-  }, [path, interval, version])
-  return { data, error, reload: () => update(n => n+1) }
+  }, [path, interval, version, refreshKey])
+  const reload = useCallback(() => update(n => n+1),[])
+  return { data, setData: set, error, reload, version }
 }
 
 export function BoardNotice({ error, reload }: { error: string; reload: () => void }) {
@@ -60,10 +61,11 @@ export function GameStrip({ game, select }: { game: GameId; select: (id: GameId)
   </div>
 }
 
-export function ShareLink({ game, type, code }: { game?: GameId; type: 'duel' | 'remix' | 'pilot'; code: string }) {
+export function ShareLink({ game, type, code }: { game?: GameId; type: 'duel' | 'remix' | 'pilot' | 'game'; code: string }) {
   const input = useRef<HTMLInputElement>(null)
   const [state, set] = useState<'ready' | 'copied' | 'select'>('ready')
-  const url = `${location.origin}${location.pathname}?${type}=${code}${game ? `#${game}` : ''}`
+  const query = type === 'game' ? '' : `?${type}=${code}`
+  const url = `${location.origin}${location.pathname}${query}${game ? `#${game}` : ''}`
   async function copy() {
     try {
       await navigator.clipboard.writeText(url)
@@ -80,7 +82,8 @@ export function ShareLink({ game, type, code }: { game?: GameId; type: 'duel' | 
   }, [state])
   return <>
     <div className="share-link">
-      {type === 'pilot' ? <b>@{code}</b> : <span><small>{type === 'duel' ? 'Duel' : 'Studio'} code</small><b>{code}</b></span>}
+      {type === 'game' && game ? <b>{games[game].name}</b> : type === 'pilot' ? <b>@{code}</b>
+        : <span><small>{type === 'duel' ? 'Duel' : 'Studio'} code</small><b>{code}</b></span>}
       <button onClick={copy}>{state === 'copied' ? <><Check/>Copied</> : <><Copy/>Copy link</>}</button>
     </div>
     {state === 'select' && <input ref={input} readOnly value={url} aria-label="Share link" onFocus={e => e.target.select()}/>}
@@ -135,7 +138,7 @@ export function ForYou({ profile, toggle, queue, launch, paused }: PicksProps) {
         <Favorite game={id} profile={profile} toggle={toggle}/>
       </div>)}
     </div>
-    <p className="note">Hearts and your last 20 rounds shape these picks. Your feed stays in order while you play.</p>
+    <p className="note">Bookmarks and your last 20 rounds shape these picks. Your feed stays in order while you play.</p>
     <button className="primary" onClick={() => queue(list.map(p => p.id), true)}><Sparkles/>{smart ? 'Refresh my feed' : 'Use this feed order'}</button>
     {smart && <button className="text-action" onClick={() => queue(gameIds, false)}><ListRestart/>Restore classic order</button>}
   </>

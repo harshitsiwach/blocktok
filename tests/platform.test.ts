@@ -9,7 +9,7 @@ import { layouts } from '../shared/layout.ts'
 import { TICKET_SCORE, type Input } from '../shared/tape.ts'
 import { fixture } from './fixture.ts'
 
-test('picks favor explicit likes and related unplayed games without comparing raw scores', () => {
+test('picks favor private bookmarks and related unplayed games without comparing raw scores', () => {
   const listener: Pick<Profile, 'recent' | 'favorites' | 'bests'> = {
     favorites: [], recent: ['beat', 'beat'], bests: { nova: 0, stack: 0, reef: 0, beat: 55000, hoops: 0 },
   }

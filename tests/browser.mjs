@@ -14,7 +14,6 @@ import { ReefPop } from '../shared/games/reef.ts'
 
 // This test serves the production bundle with an isolated database, in-memory
 // wallets and no blockchain RPCs. The separate treasury tests decode signed transfers.
-const db = new DatabaseSync(':memory:')
 const sent = []
 // Start in a Reef Pop cup, then move the isolated server clock across Monday.
 let offset = Date.UTC(2026,0,8) - Date.now()
@@ -22,14 +21,23 @@ const treasury = {
   prepare: async (to, units) => ({ hash: randomUUID(), send: async () => { sent.push({ to, units }) } }),
   status: async () => 'confirmed',
 }
-const app = express()
-app.use('/api', createApi(db, { base: treasury, solana: treasury }, () => Date.now()+offset))
-app.use(express.static('dist'))
-const server = app.listen(0, '127.0.0.1')
-await once(server,'listening')
-const url = `http://127.0.0.1:${server.address().port}`
 const snapshots = process.argv.includes('--shots')
 if (snapshots) mkdirSync('.preview', { recursive: true })
+
+// Independent scenarios shouldn't share player records or a single loopback rate-limit window.
+async function withArcade(check) {
+  const db = new DatabaseSync(':memory:')
+  const app = express()
+  app.use('/api', createApi(db, { base: treasury, solana: treasury }, () => Date.now()+offset))
+  app.use(express.static('dist'))
+  const server = app.listen(0, '127.0.0.1')
+  await once(server,'listening')
+  try { await check(`http://127.0.0.1:${server.address().port}`) }
+  finally {
+    server.close()
+    db.close()
+  }
+}
 
 async function popReef(page, mobile, seed) {
   const { width, height } = page.viewportSize()
@@ -175,7 +183,7 @@ async function wallet(page, mobile) {
   return address
 }
 
-async function play(browser, mobile) {
+async function play(browser, url, mobile) {
   const page = await browser.newPage({
     viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
     hasTouch: mobile, isMobile: mobile,
@@ -195,6 +203,8 @@ async function play(browser, mobile) {
   const shards = n => page.waitForFunction(goal => Number(document.querySelector('.hud-right span')?.textContent) >= goal, n)
   const move = dir => mobile ? button(`Steer ${dir}`).tap() : page.keyboard.press(dir === 'left' ? 'KeyA' : 'KeyD')
   await page.goto(url, { waitUntil: 'networkidle' })
+  await shot('home')
+  await click('Play')
   await shot('lobby')
   await click('Play now')
   await page.locator('.countdown').waitFor()
@@ -235,7 +245,7 @@ async function play(browser, mobile) {
   console.log(`${mobile ? 'Touch / Solana' : 'Keyboard / EVM'}: five games, swipe and resume, claim and persistence passed.`)
 }
 
-async function community(browser) {
+async function community(browser, url) {
   const host = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   const guest = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   const errors = []
@@ -301,9 +311,10 @@ async function community(browser) {
   await tap('Join and play')
   await guest.getByText('0:59',{ exact: true }).waitFor()
   await guest.touchscreen.tap(190,420)
-  await guest.getByText('1 / 30',{ exact: true }).waitFor()
-  await guest.waitForTimeout(204)
-  await guest.touchscreen.tap(190,420)
+  await Promise.all([
+    guest.waitForFunction(() => document.querySelector('.game-status strong')?.textContent === '1 / 30'),
+    guest.waitForTimeout(195).then(() => guest.touchscreen.tap(190,420)),
+  ])
   await tap('View duel')
   await guest.getByText('You won!',{ exact: true }).waitFor()
   await shot(guest,'duel')
@@ -341,10 +352,8 @@ async function community(browser) {
 let browser
 try {
   browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
-  await Promise.all([play(browser, false), play(browser, true)])
-  await community(browser)
+  await withArcade(url => Promise.all([play(browser,url,false), play(browser,url,true)]))
+  await withArcade(url => community(browser,url))
 } finally {
   await browser?.close()
-  server.close()
-  db.close()
 }

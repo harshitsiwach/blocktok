@@ -7,6 +7,7 @@ import { newGame } from '../shared/arcade.ts'
 import { isGame } from '../shared/catalog.ts'
 import { HZ, replayTape } from '../shared/tape.ts'
 import { accounts } from './accounts.ts'
+import { community } from './community.ts'
 import { cups, weekStart } from './cups.ts'
 import { atomic } from './db.ts'
 import { duels } from './duels.ts'
@@ -52,6 +53,7 @@ export function createApi(db: DatabaseSync, treasuries: Treasuries, now = Date.n
   const recordProgress = accounts(api, db, now)
   studio(api, db, now)
   social(api, db)
+  community(api, db, now)
   const enterDuel = duels(api, db, now)
   const cupSeed = cups(api, db, now)
 

@@ -1,5 +1,5 @@
-import { useEffect, useReducer, useRef, useState, type PointerEvent as UIEvent } from 'react'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Clock3, Gift, House, Pause, RotateCcw, Shield, Trophy, UsersRound, Zap } from 'lucide-react'
+import { useEffect, useReducer, useRef, useState, type PointerEvent as UIEvent, type ReactNode } from 'react'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Clock3, Gamepad2, Gift, House, Pause, RotateCcw, Shield, Trophy, UsersRound, Zap } from 'lucide-react'
 import { games, type GameId } from '../../shared/catalog.ts'
 import { BOOST_TICKS, type Flight } from '../../shared/flight.ts'
 import { TICKET_SCORE } from '../../shared/tape.ts'
@@ -14,11 +14,13 @@ interface Props {
   session: Session
   next: GameId
   menu: () => void
+  home: () => void
   board: () => void
   invite: (code: string) => void
   retry: () => void
   rewards: () => void
   blocked: boolean
+  actions: ReactNode
 }
 
 function ScoreDuel({ id, invite }: { id: string; invite: Props['invite'] }) {
@@ -38,7 +40,7 @@ function ScoreDuel({ id, invite }: { id: string; invite: Props['invite'] }) {
   </>
 }
 
-function EndCard({ session: race, next, menu, retry, rewards, board, invite }: Props) {
+function EndCard({ session: race, next, menu, home, retry, rewards, board, invite, actions }: Props) {
   const f = race.sim, paused = race.phase === 'paused'
   const mode = race.mode
   const custom = mode.type === 'preview' || mode.type === 'remix'
@@ -76,9 +78,11 @@ function EndCard({ session: race, next, menu, retry, rewards, board, invite }: P
         </button>}
       <div className="end-links">
         {paused && mode.type !== 'duel' && <button onClick={retry}><RotateCcw />Restart</button>}
-        <button onClick={menu}><House />Main menu</button>
+        <button onClick={menu}><Gamepad2 />Main menu</button>
+        <button onClick={home}><House />Home</button>
         {!paused && <a href={`#${next}`}><ChevronDown/>Next game</a>}
       </div>
+      {actions}
     </section>
   </div>
 }
@@ -98,7 +102,7 @@ export function Arena(props: Props) {
       if (blocked || e.ctrlKey || e.metaKey || e.altKey) return
       const key = e.code, dir = directions[key]
       const button = (e.target as HTMLElement).closest('button')
-      if (key === 'Enter' && (button?.matches(':focus-visible') || e.target instanceof HTMLAnchorElement)) return
+      if ((key === 'Enter' || key === 'Space') && (button?.matches(':focus-visible') || e.target instanceof HTMLAnchorElement)) return
       if (!dir && !['Space','Escape','Enter','KeyP','KeyW','ArrowUp','ArrowDown','KeyF','KeyJ','KeyK'].includes(key)) return
       e.preventDefault()
       if (e.repeat && !((f.kind === 'reef' || f.kind === 'hoops') && key.startsWith('Arrow'))) return

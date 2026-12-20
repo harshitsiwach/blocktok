@@ -82,6 +82,28 @@ body { overscroll-behavior: none; }
 .game-pips [aria-current] i { height: 1.3rem; background: var(--gold); }
 .reel-nav.compact { opacity: .67; }
 .reel-nav.compact:hover { opacity: 1; }
+.play-stage { height: 100%; }
+.top .exit-play { flex: none; margin-right: .85em; }
+.top .pilot { margin-right: auto; }
+.top .arcade-dock { margin-right: auto; }
+@media (min-width: 1121px) and (min-aspect-ratio: 102/100) {
+  .top .exit-play { margin-right: 0; }
+  .top .pilot-info { width: calc(var(--unit) * 2.83); }
+  .top .pilot-name { font-size: 1.06rem; }
+}
+@media (max-width: 1320px) and (min-width: 1121px) and (min-aspect-ratio: 102/100) {
+  .top .tools .connect { width: var(--unit); padding: 0; }
+  .top .tools .connect span { display: none; }
+}
+@media (max-width: 475px), (max-height: 440px) {
+  .top .pilot .pilot-info { display: none; }
+}
+@media (max-width: 370px) {
+  .top .exit-play { margin-right: .45em; }
+}
+@media (max-height: 735px), (max-aspect-ratio: 1019/1000) {
+  .reel-nav .game-pips { display: none; }
+}
 .discover {
   position: absolute;
   bottom: calc(5.2vh + var(--unit)*.55);

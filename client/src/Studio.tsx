@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { ArrowLeft, Check, ChevronRight, Eye, EyeOff, Layers, Pencil, Plus, Send, Shuffle, Trophy } from 'lucide-react'
 import { MAX_TITLE, VALID_NAME, type Draft, type Remix, type RemixPage } from '../../shared/api.ts'
 import { games, type GameId } from '../../shared/catalog.ts'
@@ -8,6 +8,7 @@ import { BoardNotice, CodeEntry, GameArt, GameStrip, RankedPilot, ShareLink, use
 import { PlayIcon } from './Lobby.tsx'
 import { format, type OpenPanel, type Profile } from './profile.ts'
 import type { Launch } from './session.ts'
+import { RemixActions } from './Social.tsx'
 import './studio.css'
 
 const templates = {
@@ -169,6 +170,7 @@ function Detail({ code, back, launch, edit, open }: {
           <button className="primary small" onClick={() => launch(r.game, { type: 'remix', remix: r })}><PlayIcon/>Play game</button>
         </div>
       </GameArt>
+      {r.listed && <RemixActions code={r.code} title={r.title} open={open}/>}
       <ShareLink type="remix" code={code} game={r.game}/>
       <div className="line remix-tools">
         <button onClick={() => edit({ game: r.game, layout: r.layout, title: r.title })}><Layers/>Remix in editor</button>
@@ -188,8 +190,11 @@ function Detail({ code, back, launch, edit, open }: {
 }
 
 export function Studio({ profile, save, game, launch, initial, open }: Props) {
-  const [tab, select] = useState(initial === 'edit' ? 'Create' : 'Community')
-  const [code, view] = useState(initial === 'edit' ? '' : initial)
+  const [tab, select] = useState(initial === 'edit' ? 'Create' : initial === 'mine' ? 'My games' : 'Community')
+  const [code, view] = useState(initial === 'edit' || initial === 'mine' ? '' : initial)
+  useEffect(() => {
+    if (tab === 'Create' && !profile.draft) save(template(game))
+  },[tab, profile.draft, game, save])
   function edit(draft?: Draft) {
     if (draft || !profile.draft) save(draft ?? template(game))
     select('Create')
@@ -201,8 +206,8 @@ export function Studio({ profile, save, game, launch, initial, open }: Props) {
       {['Community', 'My games', 'Create'].map(name => <button key={name} aria-pressed={name === tab}
         onClick={() => name === 'Create' ? edit() : select(name)}>{name === 'Create' && <Plus/>}{name}</button>)}
     </div>
-    {tab === 'Create' && profile.draft
-      ? <Editor draft={profile.draft} save={save} view={view} name={profile.name} launch={launch}/>
+    {tab === 'Create'
+      ? profile.draft && <Editor draft={profile.draft} save={save} view={view} name={profile.name} launch={launch}/>
       : <Gallery key={tab} mine={tab === 'My games'} view={view} create={() => edit()}/>}
   </>
 }

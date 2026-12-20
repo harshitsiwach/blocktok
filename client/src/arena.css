@@ -121,7 +121,7 @@ kbd { font: 700 .54em/1.2 Space, sans-serif; text-transform: uppercase; padding:
 .reward-line { color: var(--gold); padding: .89em .2em; background: #ffb72812; border-radius: 12px; }
 .reward-line svg { width: 1.16em; }
 .verify-status { color: var(--muted); }
-.end-links { display: flex; gap: 1.6em; justify-content: center; margin-top: 1.25em; }
+.end-links { display: flex; flex-wrap: wrap; gap: .5em 1.2em; justify-content: center; margin-top: 1.25em; }
 .end-links button, .end-links a { display: inline-flex; align-items: center; color: var(--ice); gap: .45em; font-size: .94em; text-decoration: none; min-height: 2.45em; }
 .end-links svg { width: 1.16em; }
 @media (max-width: 740px), (pointer: coarse) {

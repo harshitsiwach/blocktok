@@ -12,6 +12,7 @@ export const MAX_TITLE = 32
 export const VALID_CODE = /^[0-9A-F]{10}$/
 export const VALID_HANDLE = /^[a-z][a-z0-9_]{2,15}$/
 export const MAX_BIO = 120
+export const MAX_COMMENT = 280
 export const MIN_PASSWORD = 10
 export const pilotColors = ['Solar', 'Ember', 'Lagoon', 'Aurora', 'Comet'] as const
 
@@ -58,6 +59,50 @@ export interface RemixPage {
 export interface Discovery {
   originals: { game: GameId; plays: number; active: number }[]
   remixes: (Remix & { active: number })[]
+  more: boolean
+}
+
+export interface GameComment {
+  id: number
+  name: string
+  handle?: string
+  color: number
+  body: string
+  created: number
+  mine: boolean
+}
+export interface Reactions {
+  liked: boolean
+  likes: number
+  comments: number
+  latest: GameComment | null
+}
+export interface CommentPage {
+  game: GameId
+  title: string
+  reactions: Reactions
+  items: GameComment[]
+  more: boolean
+}
+export interface Highlight extends Omit<Player,'bio'> {
+  score: number
+  finished: number
+}
+export interface OriginalPost {
+  game: GameId
+  plays: number
+  active: number
+  highlight: Highlight | null
+  reactions: Reactions
+}
+export interface ReleasePost {
+  remix: Remix
+  color: number
+  reactions: Reactions
+}
+export interface SocialFeed {
+  originals: OriginalPost[]
+  releases: ReleasePost[]
   more: boolean
 }
 

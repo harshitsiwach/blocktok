@@ -1,4 +1,5 @@
-import { Blocks, ChevronLeft, ChevronRight, Compass, Crown, Gift, Gamepad2, Heart, LockKeyhole, Pencil, Plus, Settings,
+import { useId } from 'react'
+import { Blocks, Bookmark, ChevronLeft, ChevronRight, Compass, Crown, Gift, Gamepad2, House, LockKeyhole, Pencil, Plus, Settings,
   Sparkles, Target, Trophy, UsersRound, Volume2, VolumeX, Wallet } from 'lucide-react'
 import { games, type GameId } from '../../shared/catalog.ts'
 import { missions } from '../../shared/progress.ts'
@@ -22,8 +23,9 @@ export function PlayIcon() {
 export function Favorite({ profile, game, toggle }: { profile: Profile; game: GameId; toggle: (id: GameId) => void }) {
   const liked = profile.favorites.includes(game)
   return <button className="favorite" aria-pressed={liked} onClick={() => toggle(game)}
-    aria-label={`Favorite ${games[game].name}`} title={liked ? 'Remove favorite' : 'Add to favorites'}>
-    <Heart fill={liked ? 'currentColor' : 'none'}/>
+    aria-label={`Favorite ${games[game].name}`} aria-description="Private bookmark"
+    title={liked ? 'Remove bookmark' : 'Save to bookmarks'}>
+    <Bookmark fill={liked ? 'currentColor' : 'none'}/>
   </button>
 }
 
@@ -33,13 +35,15 @@ interface ChromeProps {
   wallet: string
   reward: boolean
   open: (panel: Panel) => void
+  home: () => void
   mute: () => void
 }
 
-export function Chrome({ profile: p, color, wallet, reward, open, mute }: ChromeProps) {
+export function Chrome({ profile: p, color, wallet, reward, open, mute, home }: ChromeProps) {
   const missionReady = missions.some((m, i) => p.daily[m.key] >= m.goal && !p.daily.claimed.includes(i))
   return <>
     <header className="top">
+      <button className="glass square exit-play" onClick={home} title="Back to Home" aria-label="Home"><House/></button>
       <button className="pilot" onClick={() => open('profile')} aria-label="Pilot profile">
         <img src="/pilot.svg" data-color={color} alt="" />
         <span className="pilot-info">
@@ -93,15 +97,16 @@ interface CoverProps {
   play: () => void
 }
 
-function Wordmark({ game }: { game: GameId }) {
+export function Wordmark({ game }: { game: GameId }) {
+  const id = useId()
   if (game === 'nova') return <img src="/nova-rush.svg" alt="Nova Rush" draggable={false} />
   const name = games[game].name
   return <svg role="img" aria-label={name} className="wordmark" viewBox="0 0 600 295">
     <defs>
-      <linearGradient id={`${game}-top`} x1="0" y1="0" x2="0" y2="1">
+      <linearGradient id={`${id}-top`} x1="0" y1="0" x2="0" y2="1">
         <stop offset="0.35" stopColor="#fff"/><stop offset="1" stopColor="var(--logo-top)"/>
       </linearGradient>
-      <linearGradient id={`${game}-base`} x1="0" y1="0" x2="0" y2="1">
+      <linearGradient id={`${id}-base`} x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stopColor="var(--logo-mid)"/><stop offset="1" stopColor="var(--logo-bottom)"/>
       </linearGradient>
     </defs>
@@ -110,7 +115,7 @@ function Wordmark({ game }: { game: GameId }) {
       return <g key={word} transform={`translate(${300 - width/2},${133 + i*126})`}>
         {[12, 5, 0].map(y => <text key={y} y={y} textLength={width} lengthAdjust="spacingAndGlyphs"
           strokeLinejoin="round" strokeWidth={y ? 19 : 2} stroke={y ? 'var(--logo-shadow)' : 'none'}
-          fill={y ? 'var(--logo-shadow)' : `url(#${game}-${i ? 'base' : 'top'})`}>{word}</text>)}
+          fill={y ? 'var(--logo-shadow)' : `url(#${id}-${i ? 'base' : 'top'})`}>{word}</text>)}
       </g>
     })}
   </svg>

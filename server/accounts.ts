@@ -6,7 +6,7 @@ import { MAX_BIO, MIN_PASSWORD, pilotColors, VALID_HANDLE, validName, type Pilot
 import type { Simulation } from '../shared/arcade.ts'
 import { changeProgress, finishRun, guestProgress, refreshDaily, type Progress } from '../shared/progress.ts'
 import { atomic } from './db.ts'
-import { fail, pilot } from './requests.ts'
+import { ensurePilot, fail, pilot } from './requests.ts'
 
 const SESSION_MS = 30 * 86_400_000
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -53,7 +53,11 @@ export function accounts(api: Router, db: DatabaseSync, now: () => number) {
     return { progress, revision: Number(updated.revision) }
   }
 
-  api.get('/account', (req, res) => res.json(req.player ? read(req.player.id) : null))
+  api.get('/account', (req, res) => {
+    // Establish one guest before the first like, comment and launch can run in parallel.
+    if (!req.player) ensurePilot(req,res)
+    res.json(req.player ? read(req.player.id) : null)
+  })
   const signInLimit = rateLimit({
     windowMs: 10 * 60_000, limit: 12, standardHeaders: true, legacyHeaders: false,
     message: { error: 'Too many sign-in attempts. Try again in ten minutes.' },
@@ -84,6 +88,8 @@ export function accounts(api: Router, db: DatabaseSync, now: () => number) {
           db.prepare('UPDATE runs SET pilot = ? WHERE pilot = ?').run(id, guest)
           db.prepare('UPDATE claims SET pilot = ? WHERE pilot = ?').run(id, guest)
           db.prepare('UPDATE remixes SET owner = ? WHERE owner = ?').run(id, guest)
+          db.prepare('UPDATE game_likes SET pilot = ? WHERE pilot = ?').run(id, guest)
+          db.prepare('UPDATE game_comments SET pilot = ? WHERE pilot = ?').run(id, guest)
           db.prepare('UPDATE duels SET host = ? WHERE host = ?').run(id, guest)
           db.prepare('UPDATE duels SET guest = ? WHERE guest = ?').run(id, guest)
         }

@@ -10,7 +10,7 @@ export const panels = {
   rewards: 'Testnet rewards', wallet: 'Connect wallet', settings: 'Settings',
   controls: 'How to play', hangar: 'Ship hangar',
   picks: 'For you', studio: 'Creator studio', duels: 'Duels', cup: 'Weekly Cup', auth: 'Player account',
-  player: 'Public profile', discover: 'Discover',
+  player: 'Public profile', discover: 'Discover', comments: 'Comments', share: 'Share game', game: 'Game options',
 }
 export type Panel = keyof typeof panels
 export type OpenPanel = (panel: Panel | null, target?: string) => void
@@ -60,7 +60,7 @@ export function picks(p: Pick<Profile, 'recent' | 'favorites' | 'bests'>) {
     const favorite = p.favorites.includes(id)
     const weight = (favorite ? 100 : 0) + Math.min(12, interest(id)*2) + Math.min(8, interest(other)*2)
       + (fresh ? 5 : 0) - (id === p.recent[0] ? 8 : 0)
-    const reason = favorite ? 'In your favorites'
+    const reason = favorite ? 'In your bookmarks'
       : interest(other) && fresh ? `Similar to ${games[other].name}`
         : fresh ? 'New to you' : interest(id) >= 3 ? 'Often played' : `Best: ${format(p.bests[id])}`
     return { id, reason, weight }

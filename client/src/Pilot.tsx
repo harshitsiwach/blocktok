@@ -62,7 +62,7 @@ export function Login({ profile, register, signedIn }: LoginProps) {
     <form className="pilot-form" onSubmit={submit}>
       <div className="sync-copy">
         <MonitorSmartphone/>
-        <p>{create ? 'Keep your guest progress, tickets and published games. Use the same account on any device.'
+        <p>{create ? 'Bring your progress, tickets, likes and games. Your guest comments and scores will show your public profile.'
           : 'Bring your saved pilot to this device. Your current guest save stays separate.'}</p>
       </div>
       <label htmlFor="handle">Player handle</label>

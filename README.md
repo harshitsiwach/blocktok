@@ -1,6 +1,6 @@
 # BlockTok
 
-Swipe through five original games, discover community creations, follow pilots, challenge a friend or enter the Weekly Cup. Tap **Play now** on any cover; no registration or wallet is needed. Each game has its own leaderboard. An optional player account carries your progress and **testnet-only** reward tickets between devices.
+BlockTok is a social gaming app for mobile and desktop browsers. Play five original games and community remixes, follow players, discuss games, challenge friends and enter the Weekly Cup. No account or wallet is needed to play. An optional player account carries your progress and **testnet-only** reward tickets between devices.
 
 ## Run it
 
@@ -21,11 +21,19 @@ Open `http://127.0.0.1:5173`. Node runs both Vite and the API. To serve an optim
 
 LAN HTTP is unencrypted. Use it for guest gameplay, not real passwords or wallet signing. For phone sign-in and sharing beyond Wi-Fi, use the [public HTTPS setup](#public-https-on-flyio) and a compatible wallet browser for signing.
 
+### Home and Play
+
+- **Home** opens by default. **For you** mixes original games, public releases and verified personal bests. Sign in and select **Following** for releases and score highlights from players you follow. Tap **Play now** to start a round directly from a post.
+- **Play** opens the full-screen, swipeable arcade. Like, comment or share from a cover, pause screen or results screen. Choose **Home** while paused to return to the feed and resume the round later in the same tab.
+- A **heart** changes a game's public like count. A **bookmark** saves an original privately for recommendations and **Profile > My games**. These are independent.
+- Comments are public, up to 280 characters, and can be removed by their author. Guests appear with a guest label; registered authors link to their `@handle`. Link-only remixes have no public reactions or discussion while unlisted.
+- **Discover** searches games and players. **Profile** shows your progress, bookmarks and account controls. **Wallet** shows crystals, reward tickets and the two supported test networks. Navigation is at the bottom on phones and on the left on desktop.
+
 ### Accounts and public profiles
 
-- Open the pilot portrait and choose **Create account**. Your handle is unique and case-insensitive. Store the password in a password manager; there is **no email or wallet reset**. Creating an account adopts the current guest's progress, verified runs, tickets, receipts, duels and published games on this server.
+- Open **Profile** and choose **Create account**. Your handle is unique and case-insensitive. Store the password in a password manager; there is **no email or wallet reset**. Creating an account adopts the current guest's progress, verified runs, tickets, receipts, duels, published games, likes and comments on this server. Existing guest comments and public scores become associated with your profile.
 - On a second device, use **Sign in** on the same deployment. This does **not** merge that device's guest games or tickets. **Sign out** ends the current device's session, not your other sessions. Sessions expire after 30 days.
-- Verified rounds, XP, crystals, liveries, bests, missions, favorites, recent plays, feed preference and follows sync through the server. Reload or refocus the lobby to pick up changes from another device. Paused runs, unpublished drafts, audio/motion settings and wallet connections do not travel. Account practice runs do not update the server save.
+- Verified rounds, XP, crystals, liveries, bests, missions, bookmarks, recent plays, feed preference and follows sync through the server. Reload or refocus the app to pick up changes from another device. Paused runs, unpublished drafts, audio/motion settings and wallet connections do not travel. Account practice runs do not update the server save.
 - In **Pilot profile**, edit the name, bio and helmet color. **Public profile** has a shareable `?pilot=handle` link. Other players can see the handle, name, bio, colors, join date, follower/following counts, verified official records and listed games. The profile does not expose your wallet, tickets, login details, private save or link-only games.
 
 ### Games and controls
@@ -44,16 +52,16 @@ Append the hash to the URL to open a game directly. Click the pilot portrait to 
 
 ### Discover and play together
 
-- **For you:** Heart games on their covers or in the picks list. Recommendations use favorites, your last 20 rounds, related games and games you have not tried. They run locally. Select **Use this feed order** to opt in. The order stays fixed during play and refreshes when the app loads or you choose **Refresh my feed**. **Restore classic order** puts Nova Rush first again.
+- **Feed preferences:** Open the sliders on Home or **For you** in Play. Recommendations use private bookmarks, your last 20 rounds, related games and games you have not tried. They run locally. Select **Use this feed order** to opt in. The order stays fixed during play and refreshes when the app loads or you choose **Refresh my feed**. **Restore classic order** puts Nova Rush first again.
 - **Discover:** Search titles, genres, names and `@handles`, or filter by game genre. **Trending** ranks originals and listed remixes separately by distinct pilots with verified finishes over the last seven days, then total plays. **New** shows recently published community games. Play directly or open **Details** to see scores and remix a game.
-- **Pilots:** Browse the directory in Discover or tap an `@handle` on a game or leaderboard. Select **Follow** on the public profile. **Following** shows the latest listed games from those pilots, while **Pilots > My follows** lets you find them again. Link-only games are unlisted, not access-controlled: anyone with the code can play.
+- **Pilots:** Browse the directory in Discover or tap an `@handle` on a game, comment or leaderboard. Select **Follow** on the public profile. **Discover > Following** lists games from those pilots, while **Pilots > My follows** lets you find them again. Link-only games are unlisted, not access-controlled: anyone with the code can play.
 - **Duels:** Create an invite for any of the five games, or use **Challenge this score** after a verified solo run. Share the link or 10-character code. Opening a link does not take a seat; **Join and play** does. Two different pilots play the same seed in either order, within 24 hours. Each pilot's first verified score counts. Equal scores draw. **Rematch** gives the same two pilots a new course.
 - **Studio:** Choose **Create** to design a flight path, set block speeds, paint a reef, write a beat chart or place moving hoops. A draft stays in this browser. **Playtest** runs it locally. **Publish** shares an immutable playable version and your pilot name in the community gallery. Share its link or code, or choose **Make link only** to unlist it. **Remix in editor** makes a new draft. Published games have separate verified leaderboards, not official progression, tickets or cup entries. The server accepts only bounded layout data, not scripts, uploads or external games.
 - On smaller screens the crystal balance opens **Missions**, and the trophy opens the current game's leaderboard. To play together over Wi-Fi, use the same LAN URL on both devices. A link beginning with `127.0.0.1` works only on that computer; friends can enter the code instead on the same server.
 
 ### Weekly Cup
 
-The Cup rotates through the five games every Monday at **00:00 UTC**. Enter via **Weekly Cup** (the crown on mobile). Entry is free. Everyone gets the same course. Finish before the deadline; only your best verified cup score counts. Ties go to the earlier submission. Solo, duel and community runs cannot enter the cup standings.
+The Cup rotates through the five games every Monday at **00:00 UTC**. Enter via **Weekly Cup** (the trophy on Home or the crown in Play on mobile). Entry is free. Everyone gets the same course. Finish before the deadline; only your best verified cup score counts. Ties go to the earlier submission. Solo, duel and community runs cannot enter the cup standings.
 
 Cup entries compete for **prizes instead of ordinary tickets**. The top three pilots scoring at least 1,500 receive one prize ticket each. The maximum pool is six standard reward units, split across networks according to each winner's choice, not two separate pools.
 
@@ -79,7 +87,7 @@ A server-verified score of **1,500+** in a solo run or duel in any of the five g
 1. Stop the server. Run `npm run treasury:init` once. It creates two fresh, disposable test wallets in a new git-ignored `.env` and prints only the two public funding addresses. It refuses to overwrite `.env`. Keep that file private and outside all static hosting.
 2. Fund the printed addresses with the correct **testnet** coins, including transaction fees. Do not deposit mainnet funds or reuse a personal wallet. You can enable just one network instead by configuring only its server key as described in `.env.example` (`NOVA_BASE_KEY`: hex; `NOVA_SOLANA_KEY`: base58-encoded 64-byte secret key). Never put keys in `VITE_*`.
 3. Restart the Node server. A configured key enables a claim attempt; the server checks network identity, gas and balance at claim time. Optional `BASE_SEPOLIA_RPC` and `SOLANA_DEVNET_RPC` override the public RPC endpoints, not the allowed networks.
-4. Finish a qualifying run, open **Rewards**, connect the receiving wallet, then select **Claim**. Sign the five-minute message. No spending permission is requested. Inspect the returned transaction in the linked explorer; select the corresponding test network in your wallet to see the balance.
+4. Finish a qualifying run, open **Wallet** or **Rewards**, connect the receiving wallet, then select **Claim**. Sign the five-minute message. No spending permission is requested. Inspect the returned transaction in the linked explorer; select the corresponding test network in your wallet to see the balance.
 
 The API allows one redemption per pilot and per receiving wallet per UTC day, capped at 50 standard reward units per network per day. A 3x prize counts as three units. Confirmed failed transactions release the ticket. If a broadcast times out, the stored transaction ID stays pending rather than risking a double payment. Reopen Rewards to refresh the receipt. If it remains pending, inspect that hash on the network before any manual reconciliation.
 
@@ -89,6 +97,8 @@ The API allows one redemption per pilot and per receiving wallet per UTC day, ca
 - `GET /api/cup` shows the active and last settled contests. `GET /api/duels` lists your recent invites. `GET /api/remixes` lists recent published games. Use `POST /api/duels` or `POST /api/remixes` to create, and append `/:code` to the GET paths to inspect a shared item. The wallet signature endpoint `/api/challenge` is separate from duels.
 - `GET /api/leaderboard?game=reef` returns the top ten personal bests for Reef Pop. The game IDs are the URL hashes without `#`. Existing Nova Rush runs, claims and personal bests are retained. Requests that omit a game default to Nova Rush.
 - `GET /api/account` returns the current private account or `null`. `GET /api/players/:handle` returns a public profile. `GET /api/discover` supports `q`, `game`, `creator`, `page` and `feed=trending|new|following`.
+- `GET /api/feed` returns original games, public releases and reaction totals. Use `scope=following` when signed in, and `page` for additional releases. Original game and score cards appear on the first page.
+- For an original ID or listed remix code, `POST /api/games/:target/like` sets `{ "liked": true }` or `false`. `GET /api/games/:target/comments` accepts `before` for older messages. POST a `body` and guest `name` to the same path to comment, or POST `{}` to `.../comments/:id/delete` to remove your own comment.
 - Guest progress stays in local storage. A random HTTP-only cookie owns guest records on the server; clearing it loses access to unclaimed guest tickets, invites and creator controls. Register first if you want to keep them. The one-time private progress import cannot create public scores or tickets.
 - The server stores accounts, social data, runs, published layouts, duels, cups and claims in `data/nova.sqlite` by default. Passwords use salted scrypt hashes; the server stores session digests, not the raw session cookies. Keep the database and backups private. Host the Node service, not just `dist/`. Use one process with one durable disk; separate SQLite volumes do not replicate scores or coordinate payouts.
 - **Not mainnet-ready.** Both signers reject other networks. Replaying inputs prevents fabricated scores, not automated play or multiple identities. Before real-value rewards, design account recovery, anti-bot and abuse controls, audited custody with protected signing keys, a durable payout queue with independent reconciliation, financial limits and an appropriate legal review. Do not repoint this faucet at mainnet.
@@ -123,7 +133,7 @@ npm run test:hosting
 
 The Node tests cover accounts, guest adoption, public profile privacy, following, discovery ranking, replays, leaderboard isolation, legacy data, publication, duels, weekly settlement and testnet payout rules. The browser test uses installed Chrome (`CHROME_CHANNEL=msedge` also works), an in-memory database and temporary wallet providers. It exercises keyboard and emulated touch input, pause/resume, recommendations, the five editors, invitation links, two-player results and claims. Append `-- --shots` to the browser command for screenshots in `.preview/`.
 
-`test:hosting` also needs Node 24.4+ and OpenSSL on `PATH`. It runs the compiled site and production API behind a loopback HTTPS proxy with an ephemeral certificate, restarts the server on a temporary database, and checks secure sign-in, mobile sync, profile sharing, follows and launching a remix. It does not deploy a cloud service. No test broadcasts transactions.
+`test:hosting` also needs Node 24.4+ and OpenSSL on `PATH`. It runs the compiled site and production API behind a loopback HTTPS proxy with an ephemeral certificate, restarts the server on a temporary database, and checks secure sign-in, mobile sync, profile sharing, Home and Following, likes, comments, Wallet and launching a remix. It does not deploy a cloud service. No test broadcasts transactions.
 
 ## Art and open-source resources
 

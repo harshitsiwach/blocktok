@@ -120,9 +120,10 @@ function GameResults({ path, launch, open, page, setPage, feed, filtered }: Brow
   </>
 }
 
-export function Discover({ initial, launch, open, signedIn }: Props) {
-  const [tab, setTab] = useState<Tab>(initial === 'pilots' || initial === 'following' ? initial : 'trending')
-  const [following, setFollowing] = useState(false)
+export function Discover({ initial, launch, open, signedIn, version }: Props & { version?: number }) {
+  const [tab, setTab] = useState<Tab>(initial === 'pilots' || initial === 'follows' ? 'pilots'
+    : initial === 'following' ? 'following' : 'trending')
+  const [following, setFollowing] = useState(initial === 'follows')
   const [game, setGame] = useState('')
   const [query, setQuery] = useState('')
   const [text, filter] = useState('')
@@ -139,6 +140,7 @@ export function Discover({ initial, launch, open, signedIn }: Props) {
     if (game) params.set('game',game)
   }
   const path = `${people ? 'players' : 'discover'}?${params}`
+  const results = `${path}:${version}`
   return <>
     <div className="segment discover-tabs">{(Object.keys(tabs) as Tab[]).map(key =>
       <button key={key} aria-pressed={tab === key} onClick={() => { setPage(0); setTab(key); setFollowing(false) }}>
@@ -148,7 +150,7 @@ export function Discover({ initial, launch, open, signedIn }: Props) {
       <button className="primary" onClick={() => open('auth','login')}>Sign in</button>
     </div> : <>
       <div className="discovery-tools">
-        <div><Search/><input type="search" aria-label="Search BlockTok" autoComplete="off" spellCheck={false}
+        <div><Search/><input type="search" aria-label="Search BlockTok" autoComplete="off" spellCheck={false} autoFocus={initial === 'search'}
           maxLength={64} placeholder={people ? 'Find pilots' : 'Search'} value={query} onChange={e => setQuery(e.target.value)}/></div>
         {people ? signedIn && <button className="secondary" aria-pressed={following}
           onClick={() => { setPage(0); setFollowing(!following) }}>My follows</button>
@@ -157,8 +159,8 @@ export function Discover({ initial, launch, open, signedIn }: Props) {
             {gameIds.map(id => <option key={id} value={id}>{games[id].genre}</option>)}
           </select><ChevronDown/></label>}
       </div>
-      {people ? <DirectoryResults key={path} path={path} page={page} setPage={setPage} open={open}/>
-        : <GameResults key={path} path={path} page={page} setPage={setPage} open={open} launch={launch}
+      {people ? <DirectoryResults key={results} path={path} page={page} setPage={setPage} open={open}/>
+        : <GameResults key={results} path={path} page={page} setPage={setPage} open={open} launch={launch}
           feed={tab} filtered={!!game || !!text}/>}
       {tab === 'following' && <button className="text-action" onClick={() => { setPage(0); setTab('pilots') }}>
         <UsersRound/>Find pilots to follow

@@ -14,11 +14,13 @@ interface FeedProps {
   select: (id: GameId) => void
   playing: boolean
   blocked: boolean
+  visible: boolean
+  actions: ReactNode
   motion: boolean
   children: ReactNode
 }
 
-export function Feed({ game, order: gameIds, select, playing, blocked, motion, children }: FeedProps) {
+export function Feed({ game, order: gameIds, select, playing, blocked, visible, actions, motion, children }: FeedProps) {
   const track = useRef<HTMLDivElement>(null)
   const start = useRef<{ x: number; y: number; id: number } | null>(null)
   const edge = useRef<{ x: number; y: number; index: number } | null>(null)
@@ -27,6 +29,7 @@ export function Feed({ game, order: gameIds, select, playing, blocked, motion, c
   const last = active === gameIds.length - 1
   const go = useCallback((index: number, animate = true) => {
     const el = track.current!
+    if (!el.clientHeight) return
     const destination = (index + gameIds.length) % gameIds.length
     const short = Math.abs(el.scrollTop / el.clientHeight - destination) < 1.5
     el.scrollTo({ top: el.clientHeight * destination, behavior: motion && animate && short ? 'smooth' : 'instant' })
@@ -34,21 +37,18 @@ export function Feed({ game, order: gameIds, select, playing, blocked, motion, c
 
   useLayoutEffect(() => {
     const el = track.current!
-    if (Math.round(el.scrollTop / el.clientHeight) !== active) go(active, false)
-  }, [active, go])
+    if (visible && Math.round(el.scrollTop / el.clientHeight) !== active) go(active, false)
+  }, [active, go, visible])
 
   useLayoutEffect(() => {
-    const sync = () => go(gameIds.indexOf(initialGame(gameIds[0])), false)
-    window.addEventListener('hashchange', sync)
+    if (!visible) return
+    const sync = () => go(active, false)
     window.addEventListener('resize', sync)
-    return () => {
-      window.removeEventListener('hashchange', sync)
-      window.removeEventListener('resize', sync)
-    }
-  }, [go, gameIds])
+    return () => window.removeEventListener('resize', sync)
+  }, [go, active, visible])
 
   useEffect(() => {
-    if (blocked) return
+    if (!visible || blocked) return
     // A trackpad fling sends many wheel events; treat it as a single page turn.
     function turn(e: WheelEvent) {
       if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX) || e.target instanceof Element && e.target.closest('.sheet')) return
@@ -79,10 +79,11 @@ export function Feed({ game, order: gameIds, select, playing, blocked, motion, c
       window.removeEventListener('wheel', turn)
       window.removeEventListener('keydown', key)
     }
-  }, [go, active, playing, blocked])
+  }, [go, active, playing, blocked, visible])
 
   function scroll() {
     const el = track.current!
+    if (!visible || !el.clientHeight) return
     const id = gameIds[Math.round(el.scrollTop / el.clientHeight)]
     if (!id || id === game) return
     history.replaceState(null, '', `#${id}`)
@@ -107,7 +108,7 @@ export function Feed({ game, order: gameIds, select, playing, blocked, motion, c
     go(active + Math.sign(dy))
   }
 
-  return <>
+  return <div className="play-stage" hidden={!visible}>
     <div className={playing ? 'feed running' : 'feed'} ref={track} onScroll={scroll} onPointerDownCapture={startDrag}
       onPointerUpCapture={endDrag} onPointerCancelCapture={() => { start.current = null }}
       onTouchStart={e => {
@@ -131,6 +132,7 @@ export function Feed({ game, order: gameIds, select, playing, blocked, motion, c
     </div>
     <nav className={`reel-nav ${playing ? 'compact' : ''}`} aria-label="Switch games">
       <button aria-label="Previous game" title="Previous game" onClick={() => go(active-1)}><ChevronUp/></button>
+      {!playing && actions}
       {!playing && <div className="game-pips">
         {gameIds.map((id, i) => <button key={id} title={games[id].name} onClick={() => go(i)}
           aria-label={`Go to ${games[id].name}`} aria-current={id === game ? 'true' : undefined}><i/></button>)}
@@ -142,5 +144,5 @@ export function Feed({ game, order: gameIds, select, playing, blocked, motion, c
       {last ? 'Back to top' : <><span className="desktop-tip">Scroll for more</span><span className="touch-tip">Swipe up</span></>}
     </button>}
     <div className="sr" aria-live="polite">{games[game].name}, game {active+1} of {gameIds.length}</div>
-  </>
+  </div>
 }
