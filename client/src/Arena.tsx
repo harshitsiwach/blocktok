@@ -10,6 +10,7 @@ import { Crystal, PlayIcon } from './Lobby.tsx'
 import { format } from './profile.ts'
 import type { Session } from './session.ts'
 import './arena.css'
+import './maker/player.css'
 
 interface Props {
   simple?:boolean
@@ -175,15 +176,17 @@ export function Arena(props: Props) {
 
   const seconds = race.seconds
   const paused = race.phase === 'paused', result = race.phase === 'results'
-  if (props.simple && (result || paused)) return <div className="curtain">
-    <section className="sheet end-card">
-      <div className="eyebrow">{games[f.kind].name}</div>
-      <h2>{paused?'Paused':f.cleared?'Cleared!':'Round over'}</h2>
-      <strong className="final-score">{format(f.score)}</strong>
-      <button className="primary" onClick={paused?()=>race.resume():retry}>{paused?'Resume':'Play again'}</button>
-      <button className="secondary" onClick={props.home}>Back to games</button>
-    </section>
-  </div>
+  if (props.simple && (result || paused)) return <div className={`mk-card ${result ? 'over' : ''} ${f.cleared ? 'won' : ''}`}><div>
+    <small>{games[f.kind].name}</small>
+    <h1>{paused ? 'Paused' : f.cleared ? 'Cleared!' : 'Round over'}</h1>
+    {result && <>
+      <strong className="mk-total">{format(f.score)}</strong>
+      <p className="mk-best">{f.score > race.best ? <><Trophy/>New personal best</> : <>Best {format(race.best)}</>}</p>
+    </>}
+    <button className="mk-go" onClick={paused ? () => race.resume() : retry}>{paused ? <><PlayIcon/>Resume</> : <><RotateCcw/>Play again</>}</button>
+    {result ? props.actions : <button className="mk-quiet" onClick={retry}><RotateCcw/>Restart</button>}
+    <button className="mk-quiet" onClick={props.home}>Back to games</button>
+  </div></div>
   if (result || paused) return <EndCard {...props} />
   return <section className={`hud ${f.kind === 'nova' && f.boost ? 'boosting' : ''}`}
     data-sector={f.kind === 'nova' ? f.sector : undefined} aria-label={`${games[f.kind].name} controls`}>

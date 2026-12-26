@@ -1,0 +1,9 @@
+.mk-darkroom { position: fixed; left: -3000px; top: 0; pointer-events: none; }
+.mk-darkroom canvas { display: block; width: 100%; height: 100%; }
+.mk-poster { position: relative; display: block; width: 100%; aspect-ratio: 1.6; overflow: hidden; border-radius: inherit; }
+.mk-poster img { width: 100%; height: 100%; object-fit: cover; animation: mk-develop .35s ease-out; }
+@keyframes mk-develop { from { opacity: 0; } }
+.mk-live { position: absolute; inset: 0; overflow: hidden; }
+.mk-live .mk-poster { position: absolute; inset: 0; height: 100%; aspect-ratio: auto; border-radius: 0; }
+.mk-live canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .5s; }
+.mk-live canvas.on, .mk-live .maker-overlay { opacity: 1; }

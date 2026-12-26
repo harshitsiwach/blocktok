@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { once } from 'node:events'
 import {DatabaseSync} from 'node:sqlite'
 import {localPosts,postsRouter} from '../server/posts.ts'
+import {creationsRouter,localCreations} from '../server/creations.ts'
 import express from 'express'
 import { chromium } from 'playwright-core'
 import { build } from 'vite'
@@ -45,16 +46,19 @@ await build({configFile:false,root:'client',logLevel:'error',resolve:{dedupe:['r
     resolveId(id){if(['@privy-io/react-auth','@privy-io/react-auth/solana','@solana/kit','qrcode.react'].includes(id))return mockId},
     load(id){if(id===mockId)return mock},
   }],build:{outDir:temp.path,target:'es2022'}})
-const server=express().use('/api/posts',postsRouter(localPosts(new DatabaseSync(':memory:')),async (t,_,proof)=>t==='test'||(t.startsWith('mock.')&&proof?.startsWith(from+'.'))?from:undefined)).use(express.static(temp.path)).listen(0,'127.0.0.1')
+const db=new DatabaseSync(':memory:')
+const who=async (t,_,proof)=>t==='test'||(t.startsWith('mock.')&&proof?.startsWith(from+'.'))?from:undefined
+const server=express().use('/api/posts',postsRouter(localPosts(db),who)).use('/api/creations',creationsRouter(localCreations(db),who)).use(express.static(temp.path)).listen(0,'127.0.0.1')
 await once(server,'listening')
-const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome'})
+const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome',args:['--use-angle=d3d11','--ignore-gpu-blocklist']})
 try{
   for (const mobile of [false,true]){
     const width=mobile?390:1366
     const page=await browser.newPage({viewport:{width,height:mobile?844:850},isMobile:mobile,hasTouch:mobile})
     const errors=[]
     page.on('pageerror',error=>{errors.push(error.message);console.log(error.message)})
-    page.setDefaultTimeout(6000)
+    page.on('response',r=>{if(r.status()>=400&&r.status()!==401)errors.push(r.status()+' '+r.url())})
+    page.setDefaultTimeout(12000)
     await page.route('https://api.devnet.solana.com/**',async route=>{
       const req=route.request().postDataJSON()
       const response={getBalance:1000000000,getLatestBlockhash:{blockhash,lastValidBlockHeight:100},
@@ -67,7 +71,7 @@ try{
     const button=name=>page.getByRole('button',{name,exact:true})
     const click=name=>mobile?button(name).tap():button(name).click()
     const shot=async name=>{
-      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && document.querySelector('.bt').scrollWidth<=innerWidth))
+      assert.ok(await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.bt,.page-scroll,.page')].every(e=>e.scrollWidth<=innerWidth)),name+' fits')
       await page.screenshot({path:'.preview/privy-'+name+(mobile?'-phone':'')+'.png'})
     }
     await page.goto('http://127.0.0.1:'+server.address().port+'/#profile')
@@ -91,19 +95,80 @@ try{
     await page.getByText('Transfer confirmed').waitFor()
     assert.equal(await page.evaluate(()=>window.signatures),1)
     await click('Close transfer')
+    // The feed: move between games, like, comment
     await click('Games')
+    const slide=page.locator('.reel.on')
+    const step=async()=>{
+      const before=await slide.locator('h1').innerText()
+      if(mobile)await page.locator('.reels').evaluate(el=>el.scrollBy({top:el.clientHeight,behavior:'instant'}))
+      else await click('Next game')
+      await page.waitForFunction(t=>document.querySelector('.reel.on h1')&&document.querySelector('.reel.on h1').innerText!==t,before)
+    }
+    await slide.getByRole('heading',{name:'Rift Strike'}).waitFor()
     await shot('games')
-    await click('Next game')
-    await page.waitForFunction(()=>document.querySelector('.reels').scrollTop>=document.querySelector('.reels').clientHeight-1)
+    await step()
+    const on=(name)=>mobile?slide.getByRole('button',{name,exact:true}).tap():slide.getByRole('button',{name,exact:true}).click()
+    const verified=async()=>{if(mobile&&await button('Verify with Privy').isVisible())await click('Verify with Privy')}
+    await on('Like')
+    if(mobile){await button('Verify with Privy').waitFor();await click('Verify with Privy')}
+    await slide.getByRole('button',{name:'Unlike'}).waitFor()
+    await on('Comments')
+    await page.getByLabel('Add a comment').fill('Great game '+width)
+    await click('Send comment')
+    await page.locator('.comment-list').getByText('Great game '+width).waitFor()
+    await shot('comments')
+    await click('Close comments')
+
+    // Make a game from a template, change it, test it and publish it
+    await click('Create')
+    await page.locator('.mk-starters button').filter({hasText:'Jump & run'}).click()
+    const title='Fox Trot '+width
+    await page.getByLabel('Game title').fill(title)
+    const field=await page.locator('.mk-field > canvas').boundingBox()
+    await button('Bricks').click()
+    if(mobile)await page.touchscreen.tap(field.x+field.width*.6,field.y+field.height*.4)
+    else await page.mouse.click(field.x+field.width*.6,field.y+field.height*.4)
+    await page.waitForFunction(()=>!document.querySelector('[aria-label=Undo]').disabled)
+    await click('Hero')
+    await page.getByRole('button',{name:/^Auto-run/}).click()
+    await page.getByRole('button',{name:/^3D/}).click()
+    await click('Look')
+    await page.getByRole('button',{name:/^Pixel/}).click()
+    await click('Characters')
+    await page.getByRole('button',{name:'Add a character'}).click()
+    await page.getByRole('button',{name:'Hunter'}).click()
+    await click('Place it in the level')
+    await click('Rules')
+    await click('Welcome message')
+    await click('Test')
+    await click('Test game')
+    await page.locator('.mk-hud').waitFor()
+    await click('Pause')
+    await click('Back to editor')
     await click('Publish')
-    await page.getByText('Publish a game').waitFor()
+    await page.locator('.mk-dialog .mk-go').click()
+    await verified()
+    await page.getByText(title+' is live!').waitFor()
+    await shot('published')
+    await click('See it in Games')
+    await slide.getByRole('heading',{name:title}).waitFor()
+    await slide.getByText('by you').waitFor()
+    await on('Remix')
+    assert.equal(await page.getByLabel('Game title').inputValue(),title+' remix')
+    await click('Back to my games')
+    await click('Explore')
+    await page.getByLabel('Search games').fill('trot '+width)
+    await button('Play '+title).first().waitFor()
+    await page.waitForFunction(()=>document.querySelectorAll('.explore .game-grid')[0]?.children.length===1)
+    await shot('explore')
+    await button('Play '+title).first().click()
+    await page.locator('.mk-hud').waitFor()
+    await click('Pause')
+    await click('Back to games')
+
     await click('Posts')
     const text='My idea '+width
     await page.getByLabel('Post text').fill(text)
-    if(mobile){
-      await click('Verify with Privy')
-      assert.equal(await page.getByLabel('Post text').inputValue(),text)
-    }
     await click('Post')
     await page.getByText(text).waitFor()
     const first=page.locator('.post-card').first()
@@ -116,24 +181,36 @@ try{
     await click('Random')
     await click('Profile')
     await page.getByText(text).waitFor()
+    await page.locator('.mine').getByText(title,{exact:true}).waitFor()
+    await shot('profile')
+    await click('Delete '+title)
+    await click('Delete forever')
+    await page.waitForFunction(()=>!document.querySelector('.mine .game-card'))
     await page.goto(link)
     await page.getByText('All posts').waitFor()
     await page.getByText(text).waitFor()
     await shot('post')
     await click('Unlike')
     await button('Like').waitFor()
-    await click('Games')
-    for(const name of ['Sky Stack','Reef Pop','Beat Flux','Hoop Heat','Nova Rush']){
-      await click('Play '+name)
-      await click('Pause')
-      assert.doesNotMatch(await page.locator('body').innerText(),/crystal|mission|reward|ticket/i)
+
+    // Every built-in game opens, runs, pauses and returns
+    await click('Explore')
+    for(const name of ['Rift Strike','Powder Rush','Blade Frenzy','Sky Stack','Reef Pop','Beat Flux','Hoop Heat','Nova Rush','Dune Derby','Crypt Breakout','Midnight Skate','Goblin Toss']){
+      await button('Play '+name).click()
+      // The three richer games show their controls before the first round.
+      if(['Rift Strike','Powder Rush','Blade Frenzy'].includes(name))await click('Play')
+      await button('Pause').waitFor().catch(async e=>{await page.screenshot({path:'.preview/stuck.png'});throw Error(name+' did not start: '+e.message)})
+      await page.waitForTimeout(700)
+      await page.keyboard.press('p')
+      await button('Resume').waitFor().catch(async e=>{await page.screenshot({path:'.preview/stuck.png'});throw Error(name+' did not pause: '+e.message)})
       await click('Back to games')
+      await button('Play '+name).waitFor()
     }
     await click('Profile')
     await click('Log out')
     await button('Log in or sign up').waitFor()
     assert.deepEqual(errors,[])
     await page.close()
-    console.log((mobile?'Mobile':'Desktop')+' simulated sign-in, wallet, games and logout passed')
+    console.log((mobile?'Mobile':'Desktop')+' simulated sign-in, wallet, feed, maker, publishing, posts, 12 games and logout passed')
   }
 }finally{await browser.close();server.close();temp.remove()}

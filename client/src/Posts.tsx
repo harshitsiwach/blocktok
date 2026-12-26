@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
-import {ArrowLeft, Heart, Link2, RefreshCw, Shuffle} from 'lucide-react'
+import {ArrowLeft, Heart, Link2, Play, RefreshCw, Shuffle} from 'lucide-react'
 
+import {originalOf} from './library.tsx'
 import {VerificationRequired, type postCredentials} from './postCredentials.ts'
 export type Token=ReturnType<typeof postCredentials>
 type Item={id:number,author:string,body:string,created:string,likes:number,liked:boolean}
@@ -22,6 +23,10 @@ function Post({item,token}:{item:Item,token:Token}){
   const [busy,lock]=useState(false)
   const [note,show]=useState('')
   const link=location.origin+location.pathname+'#posts/'+item.id
+  // A pasted game link becomes something you can play.
+  const game=item.body.match(/(?:https?:\/\/[^\s#]+)?#game\/([\w-]{1,32})/)
+  const known=game&&originalOf(game[1])
+  const words=game?item.body.replace(game[0],'').trim():item.body
   async function like(){
     lock(true);show('')
     try{set((await request(token,'/'+item.id+'/like',data.liked?'DELETE':'PUT')).items[0])}
@@ -36,7 +41,11 @@ function Post({item,token}:{item:Item,token:Token}){
     <header><strong>{short(item.author)}</strong>
       <time dateTime={item.created}>{new Date(item.created).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})}</time>
     </header>
-    <p>{item.body}</p>
+    {words&&<p>{words}</p>}
+    {game&&<button className="post-game" onClick={()=>{location.hash='game/'+game[1]}}>
+      <img alt="" src={known?.cover??'/stickers/invader.webp'} style={known?undefined:{objectFit:'contain'}}/>
+      <span>{known?.title??'Play this game'}<small>{known?.genre??'Made by a player'}</small></span><i><Play fill="currentColor"/></i>
+    </button>}
     <footer>
       <button aria-label={data.liked?'Unlike':'Like'} aria-pressed={!!data.liked} disabled={busy} onClick={like}>
         <Heart fill={data.liked?'currentColor':'none'}/>{data.likes}</button>
@@ -110,7 +119,7 @@ export function Posts({token,address,mine,post}:{token:Token,address?:string,min
     </>}
     {needsProof&&<div className="post-card">
       <strong>Verify your wallet for posts</strong>
-      <p>Sign a message in Privy to use posts and likes. No SOL or fees involved.</p>
+      <p>Sign a message in Privy to post, publish games and like things. No SOL or fees involved.</p>
       <button className="sun" disabled={pending} onClick={verify}>{pending?'Checking wallet…':'Verify with Privy'}</button>
     </div>}
     {error&&<p role="alert">{error}</p>}

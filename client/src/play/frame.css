@@ -1,0 +1,42 @@
+.arcade .ar-left { display: grid; justify-items: start; gap: 8px; }
+.arcade .mk-chips span { color: #fff; }
+.arcade .mk-chips [data-icon=heart] { color: #ff6e8d; }
+.arcade .mk-chips [data-icon=coin], .arcade .mk-chips [data-icon=bolt] { color: #ffd257; }
+.arcade .mk-chips [data-icon=shield], .arcade .mk-chips [data-icon=speed] { color: #75e6ff; }
+.arcade .mk-chips { flex-wrap: wrap; }
+.ar-bar { display: grid; gap: 3px; width: clamp(112px, 17vw, 190px); }
+.ar-bar small { font-size: 13px; text-shadow: 0 0 3px #000c, 0 1px 5px #000c; }
+.ar-bar i { display: block; height: 9px; border-radius: 6px; background: #05060f99; overflow: hidden; border: 1px solid #ffffff2b; }
+.ar-bar b { display: block; height: 100%; border-radius: inherit; transition: width .15s; }
+.mk-score em { font: italic 900 24px/1 Exo, sans-serif; color: #ffca29; text-shadow: 0 2px 8px #000a; animation: mk-stamp .3s ease-out; }
+.ar-cross { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px; pointer-events: none; background: linear-gradient(#fff, #fff) 50% 0 / 2px 9px no-repeat, linear-gradient(#fff, #fff) 50% 100% / 2px 9px no-repeat, linear-gradient(#fff, #fff) 0 50% / 9px 2px no-repeat, linear-gradient(#fff, #fff) 100% 50% / 9px 2px no-repeat, radial-gradient(#fff 1.5px, transparent 2px); filter: drop-shadow(0 0 3px #000); opacity: .9; }
+.ar-hit { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; pointer-events: none; animation: ar-hit .2s ease-out both; }
+.ar-hit::before, .ar-hit::after { content: ''; position: absolute; inset: 20px 0; background: linear-gradient(90deg, #ff4d6d 30%, transparent 30% 70%, #ff4d6d 70%); transform: rotate(45deg); }
+.ar-hit::after { transform: rotate(-45deg); }
+@keyframes ar-hit { from { transform: scale(1.5); } to { opacity: 0; transform: scale(.9); } }
+.ar-banner { position: absolute; left: 50%; top: 21%; transform: translateX(-50%); display: grid; justify-items: center; pointer-events: none; text-align: center; white-space: nowrap; animation: ar-banner 1.7s ease-out both; }
+.ar-banner b { font: italic 900 clamp(28px, 7.4vmin, 62px)/1.05 Exo, sans-serif; text-shadow: 0 3px 0 #0a0c1a88, 0 4px 24px #000b; }
+.ar-banner small { font-size: clamp(14px, 2.6vmin, 19px); font-weight: 700; color: #ffd974; text-shadow: 0 1px 6px #000; }
+@keyframes ar-banner { 0% { opacity: 0; transform: translateX(-50%) scale(1.7); } 14% { opacity: 1; transform: translateX(-50%) scale(1); } 78% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) translateY(-22px); } }
+.ar-weapon { position: absolute; right: max(20px, env(safe-area-inset-right)); bottom: 20px; padding: 9px 16px; border-radius: 15px; background: #090c1cb8; border: 1px solid #ffffff2b; font: italic 800 19px/1 Exo, sans-serif; pointer-events: none; }
+.arcade .mk-card ul { font-size: 15.5px; }
+.arcade .mk-card li { color: #dde2f6; }
+.ar-pad { display: grid; grid-template-columns: 74px 74px 92px; align-items: end; justify-items: center; gap: 11px; }
+.ar-pad button { width: 72px; height: 72px; }
+.ar-pad .hop { width: 92px; height: 92px; }
+.strike .ar-pad { grid-template-areas: '. swap jump' '. dash fire'; }
+.strike .b-swap { grid-area: swap; width: 58px; height: 58px; font-size: 13px; }
+.strike .b-jump { grid-area: jump; }
+.strike .b-dash { grid-area: dash; }
+.strike .b-fire { grid-area: fire; background: #ff4d6dcc; border-color: #ffc2cd; color: #fff; }
+.powder .ar-pad { grid-template-columns: 76px 96px; }
+/* Blade Frenzy is ink on paper, so its score and cards are too. */
+.slice .mk-score strong, .slice .ar-banner b { color: #2a1712; text-shadow: 0 2px 0 #fff6e2, 0 0 16px #fff6e2; }
+.slice .mk-score strong { animation-name: ar-ink; }
+@keyframes ar-ink { from { transform: scale(1.26); color: #d5362c; } }
+.slice .mk-score em { color: #d5362c; text-shadow: 0 1px 0 #fff6e2; }
+.slice .ar-banner small { color: #d5362c; text-shadow: 0 1px 0 #fff6e2, 0 0 10px #fff6e2; }
+.slice .ar-bar small { color: #2a1712; text-shadow: 0 0 6px #fff6e2; }
+.slice .ar-bar i { background: #2a171233; border-color: #2a171255; }
+@media (pointer: coarse) { .ar-weapon { bottom: auto; top: calc(max(10px, env(safe-area-inset-top)) + 50px); font-size: 15px; padding: 7px 12px; } }
+@media (max-width: 420px) { .arcade .mk-chips span, .arcade .mk-buttons button { height: 36px; } .arcade .mk-chips span { padding: 0 10px; font-size: 14px; } .arcade .mk-buttons button { width: 38px; } }

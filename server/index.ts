@@ -1,4 +1,5 @@
 import {localPosts,postsRouter,supabasePosts} from './posts.ts'
+import {creationsRouter,localCreations,supabaseCreations} from './creations.ts'
 import {mkdirSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import { accessSync } from 'node:fs'
@@ -35,15 +36,19 @@ if (fly) {
   })
 }
 // This edition has no server-side balances, guest identities or treasury endpoints.
-function postStore(){
+function stores(){
   const {SUPABASE_URL:url,SUPABASE_SECRET_KEY:key}=process.env
-  if(url||key)return supabasePosts(url||'',key||'')
+  if(url||key)return {posts:supabasePosts(url||'',key||''),creations:supabaseCreations(url||'',key||'')}
   if(dev){
     mkdirSync(resolve(dir,'data'),{recursive:true})
-    return localPosts(new DatabaseSync(resolve(dir,'data/posts.sqlite')))
+    const db=new DatabaseSync(resolve(dir,'data/posts.sqlite'))
+    return {posts:localPosts(db),creations:localCreations(db)}
   }
+  return {}
 }
-app.use('/api/posts',postsRouter(postStore()))
+const {posts,creations}=stores()
+app.use('/api/posts',postsRouter(posts))
+app.use('/api/creations',creationsRouter(creations))
 app.use('/api', (_req,res)=>{ res.status(404).json({error:'This endpoint is disabled.'}) })
 
 if (dev) {

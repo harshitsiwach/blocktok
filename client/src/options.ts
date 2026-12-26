@@ -3,10 +3,13 @@ import { useState } from 'react'
 export function preference(key:string) {
   try { return localStorage.getItem('blocktok:'+key)==='yes' } catch {return false}
 }
+export function setPreference(key:string,on:boolean) {
+  try {localStorage.setItem('blocktok:'+key,on?'yes':'no')} catch { /* session only */ }
+}
 export function usePreference(key:string) {
   const [on,set]=useState(()=>preference(key))
   return [on,()=>{
-    try {localStorage.setItem('blocktok:'+key,on?'no':'yes')} catch { /* session only */ }
+    setPreference(key,!on)
     set(!on)
   }] as const
 }

@@ -16,6 +16,9 @@ try {
         assert.equal((await fetch(base+'/api/'+url,{headers,method})).status,404,url)
       }
     }
+    // Without Supabase the social features say so instead of failing, and the arcade itself still works.
+    if(!process.env.SUPABASE_URL)assert.equal((await fetch(base+'/api/creations',{headers})).status,503)
+    for(const path of ['stickers/fox.webp','arcade/made-jump.webp'])assert.equal((await fetch(base+'/'+path,{headers})).status,200,path)
     console.log('Production shell served. Legacy guest, player, social and treasury endpoints disabled.')
     process.exitCode=0
     break
