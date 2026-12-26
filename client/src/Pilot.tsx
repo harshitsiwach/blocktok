@@ -6,6 +6,7 @@ import { guestProgress } from '../../shared/progress.ts'
 import { api } from './api.ts'
 import { format, level, save, type OpenPanel, type Profile } from './profile.ts'
 import './pilot.css'
+import { Recovery } from './Network.tsx'
 
 export function PilotBadge({ name, handle, color, label }: {
   name: string; handle?: string; color: number; label: string
@@ -83,11 +84,12 @@ export function Login({ profile, register, signedIn }: LoginProps) {
         </button>
       </div>
       {!!password && password.length < MIN_PASSWORD && <p className="note">Use at least {MIN_PASSWORD} characters.</p>}
-      {create && <p className="note">Your handle, name, bio, verified records and listed games are public. Save your password; there is no email reset.</p>}
+      {create && <p className="note">Your handle, name, bio, verified records and listed games are public. Save your password and create a recovery code in Profile.</p>}
       {!window.isSecureContext && <p className="board-error">This LAN connection is not encrypted. Use HTTPS or localhost for real accounts.</p>}
       {error && <p className="board-error" role="alert">{error}</p>}
       <button className="primary" disabled={!ready}>{busy ? 'Please wait...' : create ? 'Create my account' : 'Sign me in'}<ArrowRight/></button>
     </form>
+    <Recovery/>
   </>
 }
 

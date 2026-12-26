@@ -7,14 +7,15 @@
     "node": ">=24.0.0"
   },
   "scripts": {
+    "postinstall": "npm run install:privy",
+    "install:privy": "npm --prefix client/privy install --no-audit --no-fund",
     "dev": "node --env-file-if-exists=.env server/index.ts --dev",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc -p client/privy && vite build",
     "start": "node --env-file-if-exists=.env server/index.ts",
     "mobile": "npm run build && node --env-file-if-exists=.env server/index.ts --lan",
     "test": "node --test tests/*.test.ts",
-    "test:browser": "node tests/browser.mjs",
-    "test:hosting": "node tests/hosting.mjs",
-    "treasury:init": "node server/init-treasury.ts"
+    "test:browser": "node tests/shell.mjs",
+    "test:hosting": "node tests/gate.mjs"
   },
   "dependencies": {
     "@fontsource-variable/exo-2": "5.3.1",

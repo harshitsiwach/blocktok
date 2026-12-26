@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { DatabaseSync } from 'node:sqlite'
+import { newProgress, finishRun, refreshDaily } from '../shared/progress.ts'
+import { newGame } from '../shared/arcade.ts'
+import { fixture } from './fixture.ts'
+
+const password='a-test-password'
+test('friends are mutual, chat is private and presence expires', async t=>{
+  const {player,advance}=await fixture(t)
+  const a=player(), b=player(), c=player()
+  await c('network',{},401)
+  await a('account/register',{handle:'alpha',name:'Alpha',password})
+  await b('account/register',{handle:'bravo',name:'Bravo',password})
+  await c('account/register',{handle:'charlie',name:'Charlie',password})
+  await a('players/bravo/follow',{following:true})
+  const event=(await b('network',{})).events[0]
+  assert.equal(event.handle,'alpha')
+  assert.equal((await b('network',{read:event.id})).events[0].seen,1)
+  await a('network/chat',{handle:'bravo',body:'Hello'},403)
+  await b('players/alpha/follow',{following:true})
+  await a('network',{game:'reef'})
+  assert.equal((await b('network',{})).friends[0].game,'reef')
+  await a('network/chat',{handle:'bravo',body:'Hello'})
+  assert.equal((await b('network',{})).friends[0].unread,1)
+  await c('network/chat',{handle:'bravo'},403)
+  assert.equal((await b('network/chat',{handle:'alpha'}))[0].body,'Hello')
+  advance(76000)
+  const friend=(await b('network',{})).friends[0]
+  assert.equal(friend.online,0)
+  assert.equal(friend.unread,0)
+  await a('players/bravo/follow',{following:false})
+  await b('network/chat',{handle:'alpha'},403)
+})
+
+test('reported comments require a configured moderator and deduplicate reports',async t=>{
+  const db=new DatabaseSync(':memory:')
+  const {player}=await fixture(t,{},db)
+  const a=player(),b=player(),guest=player()
+  const previous=process.env.BLOCKTOK_ADMIN_ID
+  t.after(()=>{if(previous===undefined) delete process.env.BLOCKTOK_ADMIN_ID;else process.env.BLOCKTOK_ADMIN_ID=previous})
+  await a('account/register',{handle:'alice',name:'Alice',password})
+  await b('account/register',{handle:'bob',name:'Bob',password})
+  process.env.BLOCKTOK_ADMIN_ID=String(db.prepare("SELECT id FROM players WHERE handle='alice'").get()!.id)
+  const comment=(await guest('games/stack/comments',{name:'Guest',body:'Test'})).items[0].id
+  await b('network/report',{comment})
+  await b('network/report',{comment})
+  assert.equal((await b('network',{})).reports,undefined)
+  await b('network/moderate',{comment,action:'remove'},403)
+  assert.equal((await a('network',{})).reports[0].total,1)
+  await a('network/moderate',{comment,action:'remove'})
+  assert.equal((await guest('games/stack/comments')).items.length,0)
+})
+
+test('recovery codes rotate, revoke sessions and cannot be reused',async t=>{
+  const {player}=await fixture(t)
+  const a=player(),b=player(),c=player()
+  const handle='recover'
+  await a('account/register',{handle,name:'Test',password})
+  await b('account/login',{handle,password})
+  await a('account/recovery',{password:'wrong'},401)
+  const old=await a('account/recovery',{password})
+  const code=await a('account/recovery',{password})
+  const replacement='new-test-password'
+  await c('account/reset',{code:old,password:replacement},401)
+  await c('account/reset',{code,password:replacement})
+  await c('account/reset',{code,password},401)
+  assert.equal(await a('account'),null)
+  assert.equal(await b('account'),null)
+  await c('account/login',{handle,password},401)
+  await c('account/login',{handle,password:replacement})
+})
+
+test('daily streak advances once per UTC day and breaks after a missed day',()=>{
+  const game=newGame('stack',1)
+  const day=86400000
+  let p=finishRun(newProgress(0),game,0)
+  p=finishRun(p,game,day-1)
+  assert.equal(p.streak,1)
+  p=finishRun(p,game,day)
+  assert.equal(p.streak,2)
+  assert.equal(refreshDaily(p,3*day).streak,0)
+  assert.equal(finishRun(p,game,3*day).streak,1)
+})
+
+test('ranked seats, live scores and verified results stay separate',async t=>{
+  const {player,advance}=await fixture(t)
+  const a=player(),b=player(),guest=player()
+  const game='stack'
+  await guest('ranked',{game},401)
+  await a('account/register',{handle:'one',name:'One',password})
+  await b('account/register',{handle:'two',name:'Two',password})
+  assert.equal((await a('ranked',{game})).code,null)
+  const {code}=await b('ranked',{game})
+  assert.ok(code)
+  assert.equal((await a('ranked',{game})).code,code)
+  await guest('start',{game,duel:code,name:'Guest'},409)
+  const host=await a('start',{game,duel:code})
+  const other=await b('start',{game,duel:code})
+  await b('live',{id:host.id,score:22},409)
+  await a('live',{id:host.id,score:99})
+  assert.equal((await guest('duels/'+code)).host.live,99)
+  assert.equal((await b('live',{id:other.id,score:80})).score,99)
+  assert.deepEqual(await a('leaderboard?game=stack'),[])
+  advance(61000)
+  await a('finish',{id:host.id,name:'One',tape:[[67,1]]})
+  assert.deepEqual(await b('live',{id:other.id,score:80}),{score:150,verified:true})
+  await b('finish',{id:other.id,name:'Two',tape:[[0,1]]})
+  const replay=await guest('duels/'+code)
+  assert.equal(replay.tracks.find((track:{host:boolean})=>track.host).scores.at(-1),150)
+  assert.equal((await a('ranked',{game})).rating,3)
+  assert.equal((await a('leaderboard?game=stack&scope=friends')).length,1)
+  await a('players/two/follow',{following:true})
+  await b('players/one/follow',{following:true})
+  assert.equal((await a('leaderboard?game=stack&scope=friends')).length,2)
+})
+
+test('squad privacy, daily stars, pass milestones, frames and gift limits',async t=>{
+  const {player,advance}=await fixture(t)
+  const a=player(),b=player()
+  await a('club',{},401)
+  await a('account/register',{handle:'one',name:'One',password})
+  await b('account/register',{handle:'two',name:'Two',password})
+  const {current}=await a('club',{action:'create',name:'Legends'})
+  assert.equal((await b('club',{})).board[0].code,undefined)
+  await b('club',{action:'join',code:current.code})
+  await a('club',{action:'customize',country:'IN',banner:'stack'})
+  for(let i=0;i<5;i++){
+    const {id}=await a('start',{game:'stack'})
+    advance(61000)
+    await a('finish',{id,name:'One',tape:[[67,1]]})
+  }
+  const earned=await a('club',{action:'claim'})
+  assert.equal(earned.stars,20)
+  assert.equal(earned.board[0].points,1)
+  assert.equal(earned.members.length,2)
+  assert.equal((await a('club',{action:'claim'})).stars,20)
+  assert.equal((await a('leaderboard?game=stack&scope=country')).length,1)
+  const gift={action:'gift',handle:'two',frame:1}
+  await a('club',gift,400)
+  await a('players/two/follow',{following:true})
+  await b('players/one/follow',{following:true})
+  assert.equal((await b('ghost/stack')).scores.at(-1),150)
+  assert.equal((await a('club',gift)).stars,0)
+  await a('club',gift,400)
+  await b('club',{action:'frame',frame:1})
+  assert.equal((await a('players/two')).frame,1)
+  await b('club',{action:'leave'})
+  assert.equal((await a('club',{})).members.length,1)
+})
+
+test('reposts appear in Following only while public, and can be removed',async t=>{
+  const {player}=await fixture(t)
+  const a=player(),b=player(),c=player()
+  await a('account/register',{handle:'one',name:'One',password})
+  await b('account/register',{handle:'two',name:'Two',password})
+  await b('players/one/follow',{following:true})
+  const {code}=await c('remixes',{game:'stack',title:'Steps',name:'Three',layout:{setting:12,pattern:Array(8).fill(2)}})
+  await a('games/stack/repost',{share:true})
+  await a('games/'+code+'/repost',{share:true})
+  const feed=await b('feed?scope=following')
+  assert.equal(feed.originals[0].repost,'one')
+  assert.equal(feed.releases[0].remix.code,code)
+  await a('games/stack/repost',{share:false})
+  await c('remixes/'+code+'/visibility',{listed:false})
+  assert.deepEqual(await b('feed?scope=following'),{originals:[],releases:[],more:false})
+})

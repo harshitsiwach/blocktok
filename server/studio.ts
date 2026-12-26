@@ -17,7 +17,7 @@ function card(row: Record<string, unknown>) {
 
 export function feedReleases(db: DatabaseSync, owner: string, following: boolean, offset: number) {
   const rows = db.prepare(`${selection}, p.color${source} WHERE r.listed = 1
-    ${following ? 'AND EXISTS (SELECT 1 FROM follows WHERE follower = ? AND creator = r.owner)' : ''}
+    ${following ? 'AND EXISTS (SELECT 1 FROM follows WHERE follower = ? AND (creator = r.owner OR EXISTS (SELECT 1 FROM reposts s WHERE s.player=creator AND s.target=r.code)))' : ''}
     ORDER BY r.rowid DESC LIMIT ? OFFSET ?`).all(owner,owner,...(following ? [owner] : []),PAGE_SIZE+1,offset)
   return rows.map(({ color, ...row }) => ({ remix: card(row), color: Number(color) }))
 }

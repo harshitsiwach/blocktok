@@ -11,6 +11,7 @@ import { Crystal, PlayIcon } from './Lobby.tsx'
 import { format, panels, type OpenPanel, type Panel, type Profile } from './profile.ts'
 import { ships } from './scene/craft.ts'
 import './menus.css'
+import { installApp, usePreference } from './options.ts'
 
 interface Props {
   panel: Panel
@@ -25,12 +26,26 @@ interface Props {
 }
 
 function Leaderboard({ game, p, open }: Props) {
+  const [filter,scope]=useState('global')
+  const friends=filter==='friends'
   const [leaders, set] = useState<Ranking[] | null>(null)
   const [error, failed] = useState(false)
   useEffect(() => {
-    api<Ranking[]>(`leaderboard?game=${game}`).then(set).catch(() => failed(true))
-  }, [game])
+    let active=true
+    failed(false)
+    set(null)
+    api<Ranking[]>(`leaderboard?game=${game}&scope=${filter}`)
+      .then(rows=>{if(active) set(rows)}).catch(()=>{if(active) failed(true)})
+    return ()=>{active=false}
+  }, [game,filter])
   return <>
+    <div className="segment">
+      <button aria-pressed={filter==='global'} onClick={()=>scope('global')}>Global</button>
+      <button aria-pressed={friends} onClick={()=>scope('friends')}>Friends</button>
+      <button aria-pressed={filter==='country'} onClick={()=>scope('country')}>Country</button>
+    </div>
+    {filter==='country' && error && <p className="note">Sign in and set a country code in Profile → Club.</p>}
+    {friends && error && <button className="secondary" onClick={()=>open('auth','login')}>Sign in to compare with friends</button>}
     <p className="sub"><strong>{games[game].name}</strong> &middot; {error ? 'Your personal best on this device.' : 'Top 10 verified scores'}</p>
     {error ? <div className="row"><Medal />{p.name}<b>{format(p.bests[game])}</b></div>
       : !leaders ? <p role="status">Loading standings...</p>
@@ -47,7 +62,7 @@ function Leaderboard({ game, p, open }: Props) {
 function Missions({ p, change }: Props) {
   const { daily } = p
   return <>
-    <p className="sub">Earn crystals for new ships. Missions reset at midnight UTC.</p>
+    <p className="sub"><strong>{p.streak||0} day streak</strong> · Finish a round each day to keep it going. Earn crystals for new ships. Missions reset at midnight UTC.</p>
     <div className="list">
       {missions.map(({ key, title, goal, reward, detail }, i) => {
         const progress = Math.min(daily[key], goal)
@@ -92,6 +107,9 @@ function Hangar({ p, ship: preview, change, open }: Props) {
 }
 
 function Settings({ p, update, open }: Props) {
+  const [ghost,compare]=usePreference('ghost')
+  const [auto,toggle]=usePreference('auto')
+  const [instructions,show]=useState(false)
   const [full, setFull] = useState(!!document.fullscreenElement)
   const [problem, warn] = useState(false)
   useEffect(() => {
@@ -104,11 +122,15 @@ function Settings({ p, update, open }: Props) {
       {([['sound', Volume2, 'Game audio'], ['music', Music, 'Music'], ['motion', Sparkles, 'Camera motion']] as const)
         .map(([key, Icon, title]) => <button key={key} className="row" role="switch" aria-checked={p[key]}
           onClick={() => update({ ...p, [key]: !p[key] })}><Icon/>{title}<i className="toggle"/></button>)}
+      <button className="row" role="switch" aria-checked={auto} onClick={toggle}><Rocket/>Play on swipe<i className="toggle"/></button>
+      <button className="row" role="switch" aria-checked={ghost} onClick={compare}><Trophy/>Friend score ghost<i className="toggle"/></button>
       {document.fullscreenEnabled && <button className="row" onClick={() => {
         const request = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
         request.catch(() => warn(true))
       }}>{full ? <Minimize/> : <Maximize/>}{full ? 'Exit fullscreen' : 'Fullscreen'}<ChevronRight/></button>}
     </div>
+    <button className="secondary" onClick={async()=>show(!await installApp())}>Install BlockTok</button>
+    {instructions && <p className="note">On the HTTPS production site, use Install app or Share → Add to Home Screen if available.</p>}
     {problem && <p className="note">Fullscreen is unavailable in this browser.</p>}
     <button className="secondary" onClick={() => open('controls')}>How to play<ChevronRight/></button>
   </>

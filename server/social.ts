@@ -45,7 +45,8 @@ export function social(api: Router, db: DatabaseSync) {
     if (!row) return fail(res, 'Pilot not found. Check the handle.',404)
     const records = db.prepare(`SELECT game, MAX(score) AS best, COUNT(*) AS runs FROM runs
       WHERE pilot = ? AND finished IS NOT NULL AND remix IS NULL GROUP BY game ORDER BY runs DESC, game`).all(row.id)
-    res.json({ ...card(row), joined: row.joined, records })
+    const style=db.prepare('SELECT frame,country,banner FROM cosmetics WHERE player=?').get(row.id)
+    res.json({ ...card(row), ...style, joined: row.joined, records })
   })
 
   api.post('/players/:handle/follow', (req, res) => {

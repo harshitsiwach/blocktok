@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Heart, MessageCircle, RefreshCw, Send, Trash2 } from 'lucide-react'
 import { MAX_COMMENT, type CommentPage, type GameComment, type Player, type Reactions, type SocialFeed } from '../../shared/api.ts'
 import { api } from './api.ts'
@@ -40,6 +40,17 @@ interface ActionProps {
   changed: (target: string, reactions: Reactions) => void
   rail?: boolean
   children?: ReactNode
+}
+
+export function Repost({target}:{target:string}) {
+  const [shared,set]=useState<boolean>()
+  const [error,warn]=useState('')
+  function update(share?:boolean){
+    api<boolean>('games/'+target+'/repost',{share}).then(set).catch(e=>warn(e.message))
+  }
+  useEffect(()=>{update()},[target])
+  return error?<p role="alert">{error}</p>:<button className="secondary" disabled={shared===undefined}
+    onClick={()=>update(!shared)}>{shared?'Remove repost':'Repost to followers'}</button>
 }
 
 export function GameActions({ target, title, stats, open, changed, rail, children }: ActionProps) {
@@ -96,6 +107,7 @@ function Message({ item, open, remove, busy }: {
   item: GameComment; open: OpenPanel; remove: () => void; busy: boolean
 }) {
   const [confirm, ask] = useState(false)
+  const [report,label] = useState('Report')
   return <li>
     <img src="/pilot.svg" alt="" data-color={item.color}/>
     <div>
@@ -105,6 +117,10 @@ function Message({ item, open, remove, busy }: {
         <time dateTime={new Date(item.created).toISOString()}>{timeAgo(item.created)}</time>
       </div>
       <p>{item.body}</p>
+      {!item.mine && <button className="flag" disabled={report==='Reported'} onClick={()=>{
+        if(window.confirm('Report this comment for moderator review?')) void api('network/report',{comment:item.id})
+          .then(()=>label('Reported')).catch(e=>label(e.message))
+      }}>{report}</button>}
       {confirm && <div className="remove-comment">Remove this comment?
         <button onClick={() => ask(false)}>Cancel</button>
         <button onClick={remove} disabled={busy}>Delete</button>

@@ -33,5 +33,5 @@ export async function fixture(t: TestContext, treasuries: Treasuries = {}, db = 
       return result
     }
   }
-  return { player, advance: (ms: number) => { now += ms }, now: () => now }
+  return { origin, player, advance: (ms: number) => { now += ms }, now: () => now }
 }

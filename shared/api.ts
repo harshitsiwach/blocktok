@@ -33,6 +33,9 @@ export interface Creator extends Player {
   me: boolean
 }
 export interface PublicPilot extends Creator {
+  frame?:number
+  country?:string
+  banner?:GameId
   joined: number
   records: { game: GameId; best: number; runs: number }[]
 }
@@ -89,6 +92,8 @@ export interface Highlight extends Omit<Player,'bio'> {
   finished: number
 }
 export interface OriginalPost {
+  repost?:string
+  interest?: number
   game: GameId
   plays: number
   active: number
@@ -96,6 +101,7 @@ export interface OriginalPost {
   reactions: Reactions
 }
 export interface ReleasePost {
+  repost?:string
   remix: Remix
   color: number
   reactions: Reactions
@@ -107,11 +113,13 @@ export interface SocialFeed {
 }
 
 export interface DuelPlayer {
+  live?: number
   name: string
   me: boolean
   score: number | null
 }
 export interface Duel {
+  tracks?:{host:boolean;scores:number[]}[]
   code: string
   game: GameId
   expires: number

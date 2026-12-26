@@ -1,25 +1,20 @@
-import { accessSync, mkdirSync } from 'node:fs'
+import {localPosts,postsRouter,supabasePosts} from './posts.ts'
+import {mkdirSync} from 'node:fs'
+import {DatabaseSync} from 'node:sqlite'
+import { accessSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import express from 'express'
-import { createApi } from './api.ts'
-import { configuredTreasuries } from './treasury.ts'
-
 const dir = resolve(import.meta.dirname, '..')
 const dev = process.argv.includes('--dev')
 const fly = !!process.env.FLY_APP_NAME
 if (fly && dev) throw new Error('Public hosting requires the production build.')
 if (!dev) accessSync(resolve(dir, 'dist/index.html'))
-const data = resolve(process.env.DATA_DIR || resolve(dir, 'data'))
-mkdirSync(data, { recursive: true })
-const db = new DatabaseSync(resolve(data, 'nova.sqlite'))
 const app = express()
 app.disable('x-powered-by')
 const server = createServer(app)
 app.get('/healthz', (_req, res) => {
-  db.prepare('SELECT 1 FROM players LIMIT 1').get()
   res.set('Cache-Control','no-store').json({ ok: true })
 })
 if (fly) {
@@ -34,12 +29,22 @@ if (fly) {
       'Strict-Transport-Security': 'max-age=31536000',
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'self'; frame-src https://*.privy.io https://*.privy.systems https://challenges.cloudflare.com; connect-src 'self' https://*.privy.io https://*.privy.systems wss://*.privy.io https://api.devnet.solana.com wss://api.devnet.solana.com; script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com; worker-src 'self' blob:; img-src 'self' data: blob: https://*.privy.io; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     })
     next()
   })
 }
-app.use('/api', createApi(db, configuredTreasuries()))
+// This edition has no server-side balances, guest identities or treasury endpoints.
+function postStore(){
+  const {SUPABASE_URL:url,SUPABASE_SECRET_KEY:key}=process.env
+  if(url||key)return supabasePosts(url||'',key||'')
+  if(dev){
+    mkdirSync(resolve(dir,'data'),{recursive:true})
+    return localPosts(new DatabaseSync(resolve(dir,'data/posts.sqlite')))
+  }
+}
+app.use('/api/posts',postsRouter(postStore()))
+app.use('/api', (_req,res)=>{ res.status(404).json({error:'This endpoint is disabled.'}) })
 
 if (dev) {
   const { createServer: createViteServer } = await import('vite')
@@ -47,7 +52,7 @@ if (dev) {
   app.use(vite.middlewares)
 } else {
   app.use(express.static(resolve(dir, 'dist')))
-  const shutdown = () => server.close(() => db.close())
+  const shutdown = () => server.close()
   process.once('SIGTERM', shutdown)
   process.once('SIGINT', shutdown)
 }

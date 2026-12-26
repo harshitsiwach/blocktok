@@ -198,8 +198,10 @@ export function PlayerPage({ initial: handle, open, signedIn, launch }: Props) {
   return <>
     <button className="back" onClick={() => open('discover','pilots')}><ArrowLeft/>All pilots</button>
     {!p ? <BoardNotice {...board}/> : <>
+      <div className="public-style" data-frame={p.frame} style={p.banner?{backgroundImage:'linear-gradient(#080b1499,#080b14df),url('+(p.banner==='nova'?'/orbit.webp':'/arcade/'+p.banner+'.webp')+')'}:undefined}>
       <PilotBadge name={p.name} color={p.color} handle={p.handle}
         label={`Pilot since ${new Date(p.joined).toLocaleDateString('en-US',{ month:'short',year:'numeric',timeZone:'UTC' })}`}/>
+      {p.country && <small>{p.country}</small>}</div>
       {p.bio && <p className="public-bio">{p.bio}</p>}
       <div className="pilot-stats">
         <span><b>{format(p.followers)}</b>Followers</span>

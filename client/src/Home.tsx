@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowRight, BadgeCheck, ChevronRight, Clock3, Ellipsis, Flame, Gamepad2, Maximize2,
   SlidersHorizontal, Sparkles, Trophy, UsersRound } from 'lucide-react'
 import type { OriginalPost, ReleasePost, SocialFeed, Tournaments } from '../../shared/api.ts'
@@ -80,7 +80,7 @@ function Author({ item, open }: { item: OriginalPost | ReleasePost; open: OpenPa
   </header>
 }
 
-type PostProps = Pick<HubProps,'open'|'launch'|'profile'|'toggle'|'navigate'|'paused'|'feed'>
+type PostProps = Pick<HubProps,'player'|'open'|'launch'|'profile'|'toggle'|'navigate'|'paused'|'feed'>
 function Post({ item, open, launch, profile, toggle, navigate, paused, feed }: PostProps & {
   item: OriginalPost | ReleasePost
 }) {
@@ -93,6 +93,7 @@ function Post({ item, open, launch, profile, toggle, navigate, paused, feed }: P
   const title = remix?.title ?? games[game].name
   const resume = !remix && paused.includes(game)
   return <article className={`hub-card game-post ${game}`} aria-label={title}>
+    {item.repost && <button className="reposted" onClick={()=>open('player',item.repost)}>Reposted by @{item.repost}</button>}
     <Author item={item} open={open}/>
     <div className="playable-art">
       <button className="game-teaser" aria-label={`${resume ? 'Resume' : 'Play now'}: ${title}`}
@@ -139,11 +140,25 @@ function ExtraPage(props: Omit<StreamProps,'board'>) {
 function Stream({ board, page, following, ...props }: StreamProps) {
   const [more, showMore] = useState(false)
   // Keep cards in place while someone bookmarks or reacts to a post.
-  const [order] = useState(() => picks(props.profile).map(p => p.id))
+  const order = useMemo(() => {
+    const picksNow=picks(props.profile)
+    const key='skip:'+(props.player?.handle??'guest')+':'
+    for (const pick of picksNow) {
+      try {
+        if(Date.now()-Number(sessionStorage.getItem(key+pick.id))<1800000) pick.weight-=18
+      } catch { /* storage disabled */ }
+      const item=board.data?.originals.find(g=>g.game===pick.id)
+      if(item?.reactions.liked) pick.weight+=15
+      if(item?.highlight) pick.weight+=3
+      pick.weight+=item?.interest??0
+    }
+    return picksNow.sort((a,b)=>b.weight-a.weight).map(p=>p.id)
+  },[board.data])
   const data = board.data
-  const releases = data?.releases ?? []
+  const releases = following ? data?.releases ?? [] : (data?.releases ?? []).toSorted((a,b)=>
+    order.indexOf(a.remix.game)-order.indexOf(b.remix.game))
   const ranked = (data?.originals ?? originals).toSorted((a,b) =>
-    (b.highlight?.finished ?? 0) - (a.highlight?.finished ?? 0) || order.indexOf(a.game) - order.indexOf(b.game))
+    following ? (b.highlight?.finished ?? 0) - (a.highlight?.finished ?? 0) : order.indexOf(a.game) - order.indexOf(b.game))
   const posts: (OriginalPost | ReleasePost)[] = []
   for (let i=0; i<Math.max(ranked.length,releases.length); i++) {
     if (releases[i]) posts.push(releases[i])
@@ -177,6 +192,12 @@ export function Home(props: HubProps) {
       <button className="mobile-cup" aria-label="Weekly Cup" title="Weekly Cup" onClick={() => open('cup')}><Trophy/></button>
       <button className="tune-feed" aria-label="Feed preferences" title="Feed preferences" onClick={() => open('picks')}><SlidersHorizontal/></button>
     </nav>
+    {!following && <section className="quick-games" aria-label="Quick play">
+      {gameIds.map(id=><button key={id} onClick={()=>props.launch(id)} aria-label={'Quick play '+games[id].name}>
+        <img src={id==='nova'?'/ship-'+props.profile.ship+'.webp':'/arcade/'+id+'-hero.webp'} alt=""/>
+        <span>{games[id].name}</span>
+      </button>)}
+    </section>}
     <div className="home-posts">
       {!following ? <Stream {...props} board={feed} page={0} following={false}/>
         : player ? <ExtraPage {...props} page={0} following/> :

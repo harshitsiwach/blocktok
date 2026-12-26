@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Clock3, Gamepad2, Gif
 import { games, type GameId } from '../../shared/catalog.ts'
 import { BOOST_TICKS, type Flight } from '../../shared/flight.ts'
 import { TICKET_SCORE } from '../../shared/tape.ts'
+import { preference } from './options.ts'
 import { api } from './api.ts'
 import { Playfield, gameKey, Status } from './games/Playfield.tsx'
 import { Crystal, PlayIcon } from './Lobby.tsx'
@@ -11,6 +12,7 @@ import type { Session } from './session.ts'
 import './arena.css'
 
 interface Props {
+  simple?:boolean
   session: Session
   next: GameId
   menu: () => void
@@ -87,6 +89,42 @@ function EndCard({ session: race, next, menu, home, retry, rewards, board, invit
   </div>
 }
 
+function Ghost({race}:{race:Session}) {
+  const [ghost,set]=useState<{handle:string;scores:number[]}|null>(null)
+  useEffect(()=>{
+    if(!preference('ghost')) return
+    let active=true
+    void api<typeof ghost>('ghost/'+race.sim.kind).then(row=>{if(active) set(row)}).catch(()=>{})
+    return ()=>{active=false}
+  },[race])
+  if(!ghost) return null
+  const i=Math.min(ghost.scores.length-1,Math.floor(race.sim.tick/60))
+  return <span className="mode-tag">@{ghost.handle} · {format(ghost.scores[i])}</span>
+}
+
+function Rival({race}:{race:Session}) {
+  const [rival,show]=useState<{score:number|null;verified:boolean}>()
+  useEffect(()=>{
+    let active=true
+    let timer:number
+    async function poll(){
+      if (!active || race.phase==='results'||race.phase==='ending') return
+      if (race.phase==='playing' && !document.hidden) {
+        try {
+          const result=await api<{score:number|null;verified:boolean}>('live',{id:race.id,score:race.sim.score})
+          if(active) show(result)
+          if(result.verified) return
+        } catch { if(active) show(undefined) }
+      }
+      if(active) timer=window.setTimeout(poll,3000)
+    }
+    void poll()
+    return ()=>{active=false;clearTimeout(timer)}
+  },[race])
+  if(rival?.score!=null) return <>{rival.verified?'Beat ':'Live rival '}{format(rival.score)}</>
+  return <>{race.mode.type==='duel' && race.mode.target!==null?'Beat '+format(race.mode.target):'Duel'}</>
+}
+
 export function Arena(props: Props) {
   const { session: race, blocked, retry, board } = props
   const f = race.sim
@@ -137,15 +175,25 @@ export function Arena(props: Props) {
 
   const seconds = race.seconds
   const paused = race.phase === 'paused', result = race.phase === 'results'
+  if (props.simple && (result || paused)) return <div className="curtain">
+    <section className="sheet end-card">
+      <div className="eyebrow">{games[f.kind].name}</div>
+      <h2>{paused?'Paused':f.cleared?'Cleared!':'Round over'}</h2>
+      <strong className="final-score">{format(f.score)}</strong>
+      <button className="primary" onClick={paused?()=>race.resume():retry}>{paused?'Resume':'Play again'}</button>
+      <button className="secondary" onClick={props.home}>Back to games</button>
+    </section>
+  </div>
   if (result || paused) return <EndCard {...props} />
   return <section className={`hud ${f.kind === 'nova' && f.boost ? 'boosting' : ''}`}
     data-sector={f.kind === 'nova' ? f.sector : undefined} aria-label={`${games[f.kind].name} controls`}>
     {f.kind === 'nova' ? <FlightControls race={race} f={f}/> : <Playfield session={race} game={f}/>}
     {!!race.damage && <div className="damage" style={{ opacity: race.damage * 1.68 }} />}
     <div className="telemetry">
+      {!props.simple && race.mode.type==='solo' && <Ghost race={race}/>}
       {race.mode.type !== 'solo' && <span className="mode-tag">
         {race.mode.type === 'preview' ? 'Playtest' : race.mode.type === 'cup' ? 'Weekly Cup'
-          : race.mode.type === 'duel' ? race.mode.target === null ? 'Duel' : `Beat ${format(race.mode.target)}` : race.mode.remix.title}
+          : race.mode.type === 'duel' ? <Rival race={race}/> : race.mode.remix.title}
       </span>}
       {f.kind === 'nova' ? <div className="instruments">
         <div className="hull" aria-label={`${f.hull} hull remaining`}><Shield />
@@ -159,7 +207,7 @@ export function Arena(props: Props) {
         {(f.kind === 'nova' || f.combo > 1) && <span className={f.combo > 1 ? 'combo hot' : 'combo'}>{f.combo}x</span>}
       </div>
       <div className="hud-right">
-        <span key={f.shards}><Crystal/>{f.shards}</span>
+        {!props.simple && <span key={f.shards}><Crystal/>{f.shards}</span>}
         <button className="glass square" onClick={() => race.pause()} aria-label="Pause"><Pause fill="currentColor" /></button>
       </div>
     </div>

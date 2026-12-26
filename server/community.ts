@@ -9,6 +9,8 @@ import { feedReleases } from './studio.ts'
 
 export function community(api: Router, db: DatabaseSync, now: () => number) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS reposts(player TEXT,target TEXT,PRIMARY KEY(player,target));
+    CREATE INDEX IF NOT EXISTS repost_targets ON reposts(target);
     CREATE TABLE IF NOT EXISTS game_likes (
       target TEXT NOT NULL, pilot TEXT NOT NULL, PRIMARY KEY (target, pilot)
     );
@@ -59,19 +61,32 @@ export function community(api: Router, db: DatabaseSync, now: () => number) {
     const owner = pilot(req), following = req.query.scope === 'following'
     if (following && !req.player) return fail(res,'Sign in to see your following feed.',401)
     const { offset } = search(req)
+    const reposts=following?db.prepare(`SELECT target,p.handle FROM reposts r JOIN follows f ON f.creator=r.player
+      JOIN players p ON p.id=r.player WHERE f.follower=? ORDER BY r.rowid`).all(owner):[]
+    const repost=new Map(reposts.map(row=>[String(row.target),String(row.handle)]))
     const rows = feedReleases(db,owner,following,offset)
     const entries: SocialFeed = {
       originals: [], more: rows.length > PAGE_SIZE,
-      releases: rows.slice(0,PAGE_SIZE).map(item => ({ ...item, reactions: reactions(item.remix.code,owner) })),
+      releases: rows.slice(0,PAGE_SIZE).map(item => ({ ...item, repost:repost.get(item.remix.code), reactions: reactions(item.remix.code,owner) })),
     }
     if (!offset) {
+      const interest = db.prepare(`SELECT game, count(finished) AS completed,count(*) AS started,
+          sum(min(90,(finished-started)/1000)) AS seconds FROM
+          (SELECT game,finished,started FROM runs WHERE pilot=? AND started>? ORDER BY started DESC LIMIT 40)
+          GROUP BY game`).all(owner,now()-14*86400000)
+      const friends = db.prepare(`SELECT DISTINCT game FROM runs JOIN follows a ON a.creator=pilot
+        JOIN follows b ON b.creator=a.follower AND b.follower=a.creator
+        WHERE a.follower=? AND finished>? AND remix IS NULL AND duel IS NULL`).all(owner,now()-7*86400000)
       const stats = originalStats.all(now()-7*86_400_000)
       const records = bests.all(Number(following),owner) as unknown as (Highlight & { game: GameId })[]
       for (const game of gameIds) {
         const highlight = records.find(r => r.game === game)
-        if (following && !highlight) continue
+        if (following && !highlight && !repost.has(game)) continue
         const stat = stats.find(s => s.game === game)
+        const signal=interest.find(s=>s.game===game)
+        const score=signal?Math.min(8,Number(signal.seconds)/45)+Number(signal.completed)*5/Number(signal.started)-2:0
         entries.originals.push({
+          repost:repost.get(game), interest:score+(friends.some(f=>f.game===game)?4:0),
           game, plays: Number(stat?.plays ?? 0), active: Number(stat?.active ?? 0),
           highlight: highlight ?? null, reactions: reactions(game,owner),
         })
@@ -88,6 +103,13 @@ export function community(api: Router, db: DatabaseSync, now: () => number) {
     if (!subject) return fail(res,'Game not found or no longer public.',404)
     res.locals.subject = subject
     next()
+  })
+  api.post('/games/:target/repost',(req,res)=>{
+    if(!req.player) return fail(res,'Sign in to repost games.',401)
+    const args=[req.player.id,req.params.target]
+    if(req.body?.share===true) db.prepare('INSERT OR IGNORE INTO reposts VALUES(?,?)').run(...args)
+    if(req.body?.share===false) db.prepare('DELETE FROM reposts WHERE player=? AND target=?').run(...args)
+    res.json(!!db.prepare('SELECT 1 FROM reposts WHERE player=? AND target=?').get(...args))
   })
   api.post('/games/:target/like', (req, res) => {
     const { liked } = req.body ?? {}

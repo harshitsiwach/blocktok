@@ -1,10 +1,11 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { Request, Router } from 'express'
+import type { Request, Router, Response } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { MAX_BIO, MIN_PASSWORD, pilotColors, VALID_HANDLE, validName, type PilotAccount, type Save } from '../shared/api.ts'
 import type { Simulation } from '../shared/arcade.ts'
 import { changeProgress, finishRun, guestProgress, refreshDaily, type Progress } from '../shared/progress.ts'
+import { google } from './google.ts'
 import { atomic } from './db.ts'
 import { ensurePilot, fail, pilot } from './requests.ts'
 
@@ -100,11 +101,45 @@ export function accounts(api: Router, db: DatabaseSync, now: () => number) {
     } else if (!record || !timingSafeEqual(key, Buffer.from(String(record.password_hash), 'hex'))) {
       return fail(res, 'Handle or password did not match.', 401)
     }
+    if (!create && !db.prepare('SELECT 1 FROM players WHERE id=? AND salt=?').get(id,salt)) return fail(res,'Please sign in again.',401)
+    login(res,id,req.secure)
+    res.json(read(id))
+  })
+  function login(res: Response,id: string,secure: boolean) {
     const token = randomBytes(32).toString('hex')
     db.prepare('DELETE FROM sessions WHERE expires <= ?').run(now())
     db.prepare('INSERT INTO sessions(digest, player, expires) VALUES (?, ?, ?)').run(digest(token), id, now()+SESSION_MS)
-    res.cookie('orbital_session',token,{ path: '/api', httpOnly: true, secure: req.secure, sameSite: 'lax', maxAge: SESSION_MS })
-    res.json(read(id))
+    res.cookie('orbital_session',token,{ path: '/api', httpOnly: true, secure, sameSite: 'lax', maxAge: SESSION_MS })
+  }
+  google(api,db,now,login)
+  db.exec('CREATE TABLE IF NOT EXISTS recovery(player TEXT PRIMARY KEY REFERENCES players(id), hash TEXT UNIQUE)')
+  api.post('/account/recovery',signInLimit,async(req,res)=>{
+    const {password} = req.body ?? {}
+    if (!req.player || typeof password!=='string' || password.length>128) return fail(res,'Confirm your current password.',401)
+    const id = req.player.id
+    const row = db.prepare('SELECT salt,password_hash FROM players WHERE id=?').get(id)!
+    const key = await derive(password,String(row.salt))
+    if (!timingSafeEqual(key,Buffer.from(String(row.password_hash),'hex')) ||
+        !db.prepare('SELECT 1 FROM players WHERE id=? AND salt=?').get(id,row.salt)) return fail(res,'Password did not match.',401)
+    const code = randomBytes(24).toString('base64url')
+    db.prepare('INSERT OR REPLACE INTO recovery VALUES(?,?)').run(id,digest(code))
+    res.json(code)
+  })
+  api.post('/account/reset',signInLimit,async(req,res)=>{
+    const {code,password} = req.body ?? {}
+    if (req.player || typeof code!=='string' || typeof password!=='string' || password.length<MIN_PASSWORD || password.length>128)
+      return fail(res,'Check your recovery code and new password.')
+    const salt = randomBytes(16).toString('hex')
+    const key = await derive(password,salt)
+    const reset = atomic(db,()=>{
+      const row = db.prepare('DELETE FROM recovery WHERE hash=? RETURNING player').get(digest(code.trim()))
+      if (!row) return false
+      db.prepare('UPDATE players SET salt=?,password_hash=? WHERE id=?').run(salt,key.toString('hex'),row.player)
+      db.prepare('DELETE FROM sessions WHERE player=?').run(row.player)
+      return true
+    })
+    if (!reset) return fail(res,'Invalid or used recovery code.',401)
+    res.json(null)
   })
   api.post('/account/logout', (req, res) => {
     const token = sessionToken(req)

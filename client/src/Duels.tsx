@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, ChevronRight, Clock3, Crown, RefreshCw, RotateCcw, UserRoundPlus, UsersRound } from 'lucide-react'
 import type { Duel, DuelPlayer } from '../../shared/api.ts'
 import { games, type GameId } from '../../shared/catalog.ts'
@@ -22,7 +22,7 @@ function Side({ player, won }: { player: DuelPlayer | null; won: boolean }) {
   return <div className={won ? 'duelist winner' : 'duelist'}>
     {won ? <Crown/> : player ? <img src="/pilot.svg" alt=""/> : <UserRoundPlus/>}
     <b>{player ? player.me ? 'You' : player.name : 'Open seat'}</b>
-    <strong>{player?.score == null ? '--' : format(player.score)}</strong>
+    <strong>{player?.score == null ? player?.live==null?'--':'Live '+format(player.live) : format(player.score)}</strong>
   </div>
 }
 
@@ -31,6 +31,31 @@ interface Props {
   game: GameId
   name: string
   launch: Launch
+}
+
+function ScoreReplay({duel}:{duel:Duel}) {
+  const [time,seek]=useState(0)
+  const [playing,play]=useState(false)
+  const tracks=duel.tracks!
+  const duration=Math.max(...tracks.map(t=>t.scores.length))-1
+  const max=Math.max(1,...tracks.flatMap(t=>t.scores))
+  useEffect(()=>{
+    if(!playing) return
+    if(time>=duration){play(false);return}
+    const timer=setTimeout(()=>seek(time+1),250)
+    return ()=>clearTimeout(timer)
+  },[playing,time,duration])
+  return <section className="score-replay">
+    <button className="secondary" onClick={()=>{if(time===duration) seek(0);play(!playing)}}>
+      {playing?'Pause replay':'Replay scores'} · 4×
+    </button>
+    {tracks.map(t=>{
+      const score=t.scores[Math.min(time,t.scores.length-1)]
+      return <div key={String(t.host)}><div className="line">{t.host?duel.host.name:duel.guest?.name}<b>{format(score)}</b></div>
+        <progress max={max} value={score}/></div>
+    })}
+    <input type="range" aria-label="Replay second" min="0" max={duration} value={time} onChange={e=>{play(false);seek(+e.target.value)}}/>
+  </section>
 }
 
 function Room({ code, view, launch, create, busy }: {
@@ -67,10 +92,36 @@ function Room({ code, view, launch, create, busy }: {
       <PlayIcon/>{me ? 'Play duel' : 'Join and play'}
     </button>}
     {active && me && <ShareLink type="duel" game={m.game} code={m.code}/>}
+    {m.tracks && <ScoreReplay duel={m}/>}
     {m.status === 'complete' && me && <button className="primary rematch" disabled={busy} onClick={create}>
       <RotateCcw/>Rematch
     </button>}
     {board.error && <BoardNotice {...board}/>}
+  </>
+}
+
+function Matchmaking({game,view}:{game:GameId;view:(code:string)=>void}) {
+  const [waiting,search]=useState(false)
+  const [status,show]=useState('')
+  useEffect(()=>{
+    if (!waiting) return
+    let active=true
+    let timer:number
+    async function poll(){
+      try {
+        const m=await api<{tier:string;rating:number;code:string|null}>('ranked',{game})
+        if(!active) return
+        if(m.code) return view(m.code)
+        show(m.tier+' · '+m.rating+' pts · Looking for a rival…')
+        timer=window.setTimeout(poll,4000)
+      } catch(e){if(active){show((e as Error).message);search(false)}}
+    }
+    void poll()
+    return ()=>{active=false;clearTimeout(timer);void api('ranked',{cancel:true}).catch(()=>{})}
+  },[waiting,game])
+  return <>
+    <button className="secondary" onClick={()=>{show('');search(!waiting)}}>{waiting?'Cancel search':'Find ranked opponent'}</button>
+    <p className="note" role="status">{status || 'Monthly ranks · Five-minute duels · +3 win, +1 draw, −1 loss. Both must finish.'}</p>
   </>
 }
 
@@ -121,6 +172,7 @@ export function Duels({ game, initial, name, launch }: Props) {
       <GameStrip game={selected} select={choose}/>
       <button className="primary" disabled={busy} onClick={create}><UserRoundPlus/>{busy ? 'Creating...' : 'Create duel'}</button>
       <p className="note">Share the invite and play in either order. You both get the same layout. No entry fee or wallet needed.</p>
+      <Matchmaking game={selected} view={view}/>
       <CodeEntry type="duel" view={view}/>
       <Recent view={view}/>
     </>}

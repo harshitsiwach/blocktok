@@ -60,14 +60,14 @@ function Composer({ game, layout, change }: { game: GameId; layout: Layout; chan
           <Pearl color={i}/>{brush === i && <Check/>}
         </button>)}</div>
       <div className="reef-board">{pattern.map((color, i) =>
-        <button key={i} aria-label={`Cell ${i+1}`} onClick={() => write(i,brush)}><Pearl color={color}/></button>)}
+        <button key={i} aria-label={`Cell ${i+1}`} onPointerEnter={e=>{if(e.buttons===1 && e.pointerType==='mouse') write(i,brush)}} onClick={() => write(i,brush)}><Pearl color={color}/></button>)}
       </div>
     </div> : <div className={`step-grid grid-${game}`} style={{ '--steps': game === 'beat' ? 8 : steps } as CSSProperties}>
       {pattern.map((value, i) => <div className="step" key={i}>
         {Array.from({ length: game === 'beat' ? 4 : choices }, (_, row) => {
           const n = game === 'stack' ? choices-1-row : row
           return <button key={n} aria-label={`Step ${i+1}, ${game === 'beat' ? 'DFJK'[n] : n+1}`}
-            aria-pressed={value === n} onClick={() => write(i,n)}><i/></button>
+            aria-pressed={value === n} onPointerEnter={e=>{if(e.buttons===1 && e.pointerType==='mouse' && value!==n) write(i,n)}} onClick={() => write(i,n)}><i/></button>
         })}
         <small>{i+1}</small>
       </div>)}
@@ -89,12 +89,28 @@ interface Props {
   initial: string
 }
 
-function Editor({ draft, save, launch, name, view }: {
+function Editor({ draft, save:store, launch, name, view }: {
   draft: Draft; save: Props['save']; launch: Launch; name: string; view: (code: string) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, warn] = useState('')
   const { game, title, layout } = draft
+  const [undo,history]=useState<Draft[]>([])
+  const [redo,future]=useState<Draft[]>([])
+  const [prompt,describe]=useState('')
+  const designer=useBoard<{enabled:boolean}>('designer')
+  function save(next:Draft) {
+    history(prev=>[...prev.slice(-39),draft])
+    future([])
+    store(next)
+  }
+  async function generate(){
+    setBusy(true)
+    warn('')
+    try { save(await api<Draft>('designer',{game,prompt},30000)) }
+    catch(e){warn((e as Error).message)}
+    finally {setBusy(false)}
+  }
   const valid = validLayout(game, layout)
   const named = VALID_NAME.test(title.trim())
   async function publish() {
@@ -109,10 +125,22 @@ function Editor({ draft, save, launch, name, view }: {
     }
   }
   return <div className="editor">
+    <fieldset disabled={busy} className="draft-controls">
+    <div className="line">
+      <button disabled={!undo.length} onClick={()=>{future([...redo,draft]);store(undo.at(-1)!);history(undo.slice(0,-1))}}>Undo</button>
+      <button disabled={!redo.length} onClick={()=>{history([...undo,draft]);store(redo.at(-1)!);future(redo.slice(0,-1))}}>Redo</button>
+    </div>
     <GameStrip game={game} select={id => { if (id !== game) save(template(id)) }}/>
     <label className="section-title" htmlFor="game-title">Game title</label>
     <input id="game-title" maxLength={MAX_TITLE} value={title} onChange={e => save({ ...draft, title: e.target.value })}/>
+    {designer.data?.enabled && <details className="network">
+      <summary>AI layout assistant</summary>
+      <p>Describe a pattern for {games[game].name}. Your prompt is sent to OpenAI. Review the draft before publishing.</p>
+      <input maxLength={300} aria-label="Layout description" value={prompt} onChange={e=>describe(e.target.value)}/>
+      <button className="secondary" disabled={!prompt.trim()} onClick={generate}>{busy?'Working…':'Generate draft'}</button>
+    </details>}
     <Composer game={game} layout={layout} change={layout => save({ ...draft, layout })}/>
+    </fieldset>
     <p className="note">{!named ? 'Start with a letter or number. Spaces, - and _ are OK.' :
       !valid ? 'Set at least one note before testing.' : `Draft saved here. Publishing shares this version publicly as ${name}.`}</p>
     {error && <p className="board-error" role="alert">{error}</p>}

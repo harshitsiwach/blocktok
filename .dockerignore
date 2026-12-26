@@ -7,6 +7,12 @@
 !tsconfig.json
 !vite.config.ts
 !client/index.html
+!client/privy/package*.json
+!client/privy/tsconfig.json
+!client/privy/index.tsx
+!client/public/sw.js
+!client/public/*.png
+!client/public/*.webmanifest
 !client/src/*.ts
 !client/src/*.tsx
 !client/src/*.css

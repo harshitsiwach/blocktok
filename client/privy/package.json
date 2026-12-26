@@ -1,0 +1,15 @@
+{
+  "name": "blocktok-privy",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@privy-io/react-auth": "3.54.0",
+    "@solana/kit": ">=5 <10",
+    "@solana-program/memo": ">=0.9 <1",
+    "@solana-program/system": ">=0.10 <1",
+    "@solana-program/token": ">=0.9 <1",
+    "qrcode.react": "4.2.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

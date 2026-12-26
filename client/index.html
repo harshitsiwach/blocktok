@@ -2,18 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#090c16" />
     <meta name="application-name" content="BlockTok" />
     <meta name="apple-mobile-web-app-title" content="BlockTok" />
     <meta property="og:site_name" content="BlockTok" />
-    <meta name="description" content="Discover and play games on BlockTok. Follow players, like games, join the conversation, create a remix or compete in the Weekly Cup for testnet rewards." />
+    <meta name="description" content="Sign in to BlockTok to play five arcade games and manage your Solana Devnet wallet." />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="icon" type="image/svg+xml" href="/blocktok.svg" />
     <link rel="preload" href="/orbit.webp" as="image" />
-    <title>BlockTok | Social Gaming</title>
+    <title>BlockTok | Arcade</title>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/privy/index.tsx"></script>
   </body>
 </html>

@@ -13,6 +13,7 @@ import { RewardsPanel, type useRewards } from './Rewards.tsx'
 import type { Launch } from './session.ts'
 import type { useSocialFeed } from './Social.tsx'
 import './hub.css'
+import { InboxButton, Recovery, type NetworkState } from './Network.tsx'
 
 export type Page = 'home' | 'discover' | 'play' | 'wallet' | 'profile'
 type Navigate = (page: Page, game?: GameId) => void
@@ -24,6 +25,7 @@ export function currentPage(): Page {
 }
 
 export interface HubProps {
+  network: NetworkState
   page: Page
   navigate: Navigate
   open: OpenPanel
@@ -72,7 +74,7 @@ function Navigation({ page, navigate, open, profile, account }: HubProps) {
   </aside>
 }
 
-function Header({ page, navigate, open, profile, player }: HubProps) {
+function Header({ network, page, navigate, open, profile, player }: HubProps) {
   function search() {
     if (page === 'discover') document.querySelector<HTMLInputElement>('.hub-page input[type=search]')?.focus()
     else navigate('discover')
@@ -97,6 +99,7 @@ function Header({ page, navigate, open, profile, player }: HubProps) {
         <button className="hub-crystals" onClick={() => open('missions')} title="Earn crystals">
           <Crystal/>{format(profile.shards)}<Plus/>
         </button>
+        {player && <InboxButton state={network} open={open}/>}
         <button className="header-settings" onClick={() => open('settings')} title="Settings" aria-label="Settings"><Settings/></button>
         <button className="header-create" onClick={() => open('studio','edit')} title="Create game" aria-label="Create game"><Plus/></button>
         <button className="header-account" onClick={() => open('profile')} aria-label="Pilot profile">
@@ -137,7 +140,7 @@ function ProfilePage({ player, profile: p, open, launch, paused, feed }: HubProp
       <button onClick={() => open('settings')} aria-label="Profile settings"><Settings/></button>
     </div>
     <section className="hub-card">
-      <div className="identity">
+      <div className="identity" style={{backgroundImage:'linear-gradient(90deg,#090b1bed,#12153377),url('+(p.recent[0] && p.recent[0]!=='nova'?'/arcade/'+p.recent[0]+'.webp':'/orbit.webp')+')',backgroundSize:'cover',backgroundPosition:'center'}}>
         <div className="identity-user">
           <img src="/pilot.svg" data-color={player?.color} alt=""/>
           <div><h2>{p.name}</h2><p>{player ? `@${player.handle}` : 'Guest on this device'}</p></div>
@@ -145,11 +148,20 @@ function ProfilePage({ player, profile: p, open, launch, paused, feed }: HubProp
         <button onClick={() => open('profile')}><Pencil/>Edit profile</button>
       </div>
       <div className="identity-body">
+        <div className="badges">
+          <button onClick={()=>open('missions')}>{p.streak||0} day streak</button>
+          {p.runs>=1 && <span>First flight</span>}{p.wins>=10 && <span>10 wins</span>}
+          {gameIds.every(g=>p.bests[g]>0) && <span>All-rounder</span>}
+          {p.streak>=7 && <span>Week warrior</span>}
+        </div>
         {player?.bio && <p className="public-bio">{player.bio}</p>}
         <div className="xp-track">
           <span>Level {level(p.xp)}</span><i><b style={{ width: `${p.xp%1000/10}%` }}/></i>{format(p.xp)} XP
         </div>
         {player ? <>
+          <button className="secondary" onClick={()=>open('inbox')}>Friends &amp; activity</button>
+          <button className="secondary" onClick={()=>open('club')}>Club · Squads, season pass &amp; frames</button>
+          <Recovery signed/>
           <ProfileCounts handle={player.handle} open={open} version={feed.version}/>
           <button className="secondary" onClick={() => open('player',player.handle)}><Globe2/>View public profile</button>
         </> : <>

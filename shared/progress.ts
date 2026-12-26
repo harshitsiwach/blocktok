@@ -17,7 +17,7 @@ function newDay(date: string) {
 export function newProgress(time = Date.now()) {
   return {
     bests: { nova: 0, stack: 0, reef: 0, beat: 0, hoops: 0 }, xp: 0, shards: 0, runs: 0, wins: 0,
-    ship: 0, owned: [0], daily: newDay(dayKey(time)), favorites: [] as GameId[], recent: [] as GameId[], smartFeed: false,
+    streak: 0, lastPlayed: '', ship: 0, owned: [0], daily: newDay(dayKey(time)), favorites: [] as GameId[], recent: [] as GameId[], smartFeed: false,
   }
 }
 export type Progress = ReturnType<typeof newProgress>
@@ -40,6 +40,10 @@ export function guestProgress(saved: Partial<Progress> | undefined, time = Date.
   p.favorites = [...new Set(ids(saved.favorites))]
   p.recent = ids(saved.recent).slice(0,20)
   p.smartFeed = saved.smartFeed === true
+  if (saved.lastPlayed===dayKey(time) || saved.lastPlayed===dayKey(time-86400000)) {
+    p.lastPlayed=saved.lastPlayed
+    p.streak=count(saved.streak)
+  }
   const day = saved.daily
   if (day?.date === p.daily.date) {
     p.daily.played = [...new Set(ids(day.played))]
@@ -53,7 +57,9 @@ export function guestProgress(saved: Partial<Progress> | undefined, time = Date.
 
 export function refreshDaily<T extends Progress>(p: T, time = Date.now()): T {
   const date = dayKey(time)
-  return p.daily.date === date ? p : { ...p, daily: newDay(date) }
+  const streak = p.lastPlayed===date || p.lastPlayed===dayKey(time-86400000) ? p.streak : 0
+  if (p.daily.date===date && streak===p.streak) return p
+  return {...p, streak, lastPlayed:p.lastPlayed ?? '', daily:p.daily.date===date?p.daily:newDay(date)}
 }
 
 export function changeProgress<T extends Progress>(p: T, action: ProgressAction, time = Date.now()): T | null {
@@ -84,10 +90,10 @@ export function changeProgress<T extends Progress>(p: T, action: ProgressAction,
 }
 
 export function finishRun<T extends Progress>(p: T, f: Simulation, time = Date.now()): T {
-  const { daily } = refreshDaily(p, time)
+  const { daily, streak, lastPlayed } = refreshDaily(p, time)
   const played: GameId[] = f.score && !daily.played.includes(f.kind) ? [...daily.played, f.kind] : daily.played
   return {
-    ...p, bests: { ...p.bests, [f.kind]: Math.max(p.bests[f.kind], f.score) },
+    ...p, streak:streak+Number(lastPlayed!==daily.date), lastPlayed:daily.date, bests: { ...p.bests, [f.kind]: Math.max(p.bests[f.kind], f.score) },
     recent: [f.kind, ...p.recent.slice(0,19)],
     runs: p.runs + 1, wins: p.wins + Number(f.cleared),
     xp: p.xp + Math.ceil(f.score / 12), shards: p.shards + f.shards,

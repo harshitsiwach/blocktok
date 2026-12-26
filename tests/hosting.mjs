@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, X509Certificate, createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdirSync, mkdtempDisposableSync } from 'node:fs'
 import { request } from 'node:http'
@@ -19,7 +19,8 @@ let app, port, browser
 const edge = createServer({ key: pem, cert: pem }, (req,res) => {
   const upstream = request({
     hostname: '127.0.0.1', port, path: req.url, method: req.method,
-    headers: { ...req.headers, 'fly-client-ip': req.socket.remoteAddress, 'x-forwarded-proto': 'https' },
+    headers: { ...req.headers, // Simulate two network clients. Each has its own API rate budget.
+      'fly-client-ip': req.headers['x-test-device']==='phone' ? '192.0.2.2' : '192.0.2.1', 'x-forwarded-proto': 'https' },
   }, response => {
     res.writeHead(response.statusCode,response.headers)
     response.pipe(res)
@@ -54,6 +55,7 @@ async function stop() {
 const errors = []
 async function device(mobile) {
   const page = await browser.newPage({
+    extraHTTPHeaders:{'x-test-device':mobile?'phone':'desktop'},
     ignoreHTTPSErrors: true, isMobile: mobile, hasTouch: mobile,
     viewport: mobile ? { width:390, height:844 } : { width:1440, height:900 },
   })
@@ -80,7 +82,11 @@ try {
   edge.listen(0,'127.0.0.1')
   await once(edge,'listening')
   const origin = `https://127.0.0.1:${edge.address().port}/`
-  browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
+  // The service worker also needs the temporary loopback certificate to be trusted.
+  const key = new X509Certificate(pem).publicKey.export({type:'spki',format:'der'})
+  const pin = createHash('sha256').update(key).digest('base64')
+  browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome',
+    args: ['--ignore-certificate-errors-spki-list='+pin] })
   const desktop = await device(false)
   const { page, press: click } = desktop
   const password = randomUUID()
@@ -113,16 +119,20 @@ try {
   await click('Play now')
   await page.getByText('0:59',{exact:true}).waitFor()
   await page.keyboard.press('Space')
-  // Schedule the deliberate miss from the drop, not from a delayed DOM poll.
-  await Promise.all([
-    page.waitForFunction(() => document.querySelector('.game-status strong')?.textContent === '1 / 30'),
-    page.waitForTimeout(195).then(() => page.keyboard.press('Space')),
-  ])
+  // Repeat through the nine-tick cooldown so frame rate cannot swallow the deliberate miss.
+  await page.waitForFunction(() => document.querySelector('.game-status strong')?.textContent === '1 / 30')
+  for (let i=0;i<7 && await page.locator('.game-status').isVisible();i++) {
+    await page.waitForTimeout(55)
+    await page.keyboard.press('Space')
+  }
   await desktop.button('Challenge this score').waitFor()
   const score = await page.locator('.final-score').innerText()
   assert.ok(Number(score) > 0)
-  await click('Main menu')
-
+  await Promise.all([
+    page.waitForResponse(r=>r.url().endsWith('/api/network') && r.request().postDataJSON()?.game===null),
+    click('Main menu'),
+  ])
+  await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true))
   // Keep the disk and browser sessions, but start a new production process.
   await stop()
   await start()
@@ -211,10 +221,49 @@ try {
   await tap('Pilots')
   await tap('My follows')
   await phone.locator('.person').filter({ hasText: '@cloudmaker' }).tap()
+  // The two users have independent cookie jars. Mutual follows enable chat.
+  await page.goto(origin+'?pilot=sunrise')
+  await click('Follow')
+  await desktop.button('Unfollow').waitFor()
+  await click('Close')
+  await page.getByRole('button',{name:/^Inbox/}).click()
+  await click('Friends')
+  await page.locator('.network-row').filter({hasText:'@sunrise'}).click()
+  await page.getByLabel('Message',{exact:true}).fill('Play another round?')
+  await click('Send')
+  await page.getByText('Play another round?').waitFor()
+  await click('Close')
+  await click('Profile')
+  await page.getByRole('button',{name:/^Club/}).click()
+  await desktop.button('Create squad').waitFor()
+  await page.getByLabel('Squad name or code').fill('Orbit')
+  await click('Create squad')
+  await page.getByText(/Invite code/).waitFor()
+  await click('Close')
+  await tap('Close')
+  if(await mobile.button('Home').isVisible()) await tap('Home')
+  await phone.getByRole('button',{name:/^Inbox/}).tap()
+  await tap('Friends')
+  await phone.locator('.network-row').filter({hasText:'@cloudmaker'}).tap()
+  await phone.getByText('Play another round?').waitFor()
+  await tap('Close')
+  await phone.goto(link)
   await tap('Unfollow')
   await mobile.button('Follow').waitFor()
   assert.deepEqual(errors,[])
-  console.log('Local HTTPS: accounts, restart persistence, mobile sync, Home, Play, Wallet, profiles, follows, likes and comments passed.')
+  const cached=await page.evaluate(async()=> {
+    const cache=await caches.open((await caches.keys()).find(key=>key.startsWith('blocktok-static-')))
+    return (await cache.keys()).map(r=>new URL(r.url).pathname)
+  })
+  assert.ok(cached.includes('/index.html') && !cached.some(path=>path.startsWith('/api')))
+  await click('Home')
+  await page.context().setOffline(true)
+  await page.reload({waitUntil:'domcontentloaded'})
+  await desktop.button('Quick play Sky Stack').waitFor()
+  await click('Quick play Sky Stack')
+  await page.locator('.field').waitFor()
+  await page.context().setOffline(false)
+  console.log('Local HTTPS: accounts, restart persistence, mobile sync, Home, Play, Wallet, profiles, follows, likes, comments, chat, squads and offline practice passed.')
 } finally {
   await browser?.close()
   edge.close()

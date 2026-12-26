@@ -6,6 +6,7 @@ const SAVE_KEY = 'nova-rush-v1'
 export const format = (n: number) => n.toLocaleString('en-US')
 export const level = (xp: number) => 1 + Math.floor(xp / 1000)
 export const panels = {
+  inbox: 'Inbox', club: 'Club',
   profile: 'Pilot profile', missions: 'Daily missions', leaderboard: 'Leaderboard',
   rewards: 'Testnet rewards', wallet: 'Connect wallet', settings: 'Settings',
   controls: 'How to play', hangar: 'Ship hangar',

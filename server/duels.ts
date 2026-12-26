@@ -61,7 +61,17 @@ export function duels(api: Router, db: DatabaseSync, now: () => number) {
   api.get('/duels/:code', (req, res) => {
     const m = match(req.params.code)
     if (!m) return fail(res, 'Duel not found. Check the invite code.', 404)
-    res.json(publicMatch(m, pilot(req), now()))
+    const duel=publicMatch(m,pilot(req),now())
+    const active=db.prepare('SELECT player,score FROM live_scores WHERE code=? AND seen>?').all(m.code,now()-10000)
+    for (const row of active) {
+      const side=row.player===m.host?duel.host:row.player===m.guest?duel.guest:null
+      if(side && side.score===null) side.live=Number(row.score)
+    }
+    if(duel.status==='complete') {
+      const tracks=db.prepare('SELECT pilot,scores FROM runs JOIN score_tracks ON run=id WHERE duel=? AND finished IS NOT NULL').all(m.code)
+      if(tracks.length===2) duel.tracks=tracks.map(t=>({host:t.pilot===m.host,scores:JSON.parse(String(t.scores))}))
+    }
+    res.json(duel)
   })
   api.post('/duels', (req, res) => {
     const { run, rematch, game } = req.body ?? {}

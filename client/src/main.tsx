@@ -21,9 +21,14 @@ import { RewardsPanel, useRewards, WalletPicker } from './Rewards.tsx'
 import { ships } from './scene/craft.ts'
 import { createView, type View } from './scene/world.ts'
 import { Session, type Mode } from './session.ts'
-import { Comments, GameActions, RemixActions, useSocialFeed } from './Social.tsx'
+import { Repost, Comments, GameActions, RemixActions, useSocialFeed } from './Social.tsx'
 import { Studio } from './Studio.tsx'
 import { shorten } from './wallet.ts'
+
+import { preference } from './options.ts'
+import { Club } from './Club.tsx'
+import { Inbox, useNetwork } from './Network.tsx'
+import './upgrade.css'
 
 function entry() {
   const query = new URLSearchParams(location.search)
@@ -54,7 +59,7 @@ function App({ player, switchPlayer, homeView }: AppProps) {
   const [link] = useState(entry)
   const [detail, setDetail] = useState(link.detail)
   const [panel, setPanel] = useState<Panel | null>(link.panel)
-  const [notice, warn] = useState('')
+  const [notice, warn] = useState(location.search.includes('signin=failed')?'Google sign-in failed. Please try again.':'')
   const [audio] = useState(() => new AudioEngine())
   const account = useRewards()
   const [page,setPage] = useState(currentPage)
@@ -64,6 +69,7 @@ function App({ player, switchPlayer, homeView }: AppProps) {
   const [order, setOrder] = useState(() => profile.smartFeed ? picks(profile).map(p => p.id) : gameIds)
   const [game, setGame] = useState(() => initialGame(order[0]))
   const [session, setSession] = useState<Session | null>(null)
+  const network = useNetwork(player?.handle, inPlay && session ? game : null, panel==='inbox')
   const paused = useRef(new Map<string, Session>())
   const launchId = useRef(0)
   const [loading, setLoading] = useState(false)
@@ -141,7 +147,7 @@ function App({ player, switchPlayer, homeView }: AppProps) {
     audio.click()
     if (location.search && link.detail) history.replaceState(null, '', location.pathname+location.hash)
     if (next === 'game' && isGame(target)) setGame(target)
-    if (!inPlay && (panel === 'studio' || panel === 'player' || panel === 'profile')) reload()
+    if (!inPlay && (panel === 'studio' || panel === 'player' || panel === 'profile' || panel === 'inbox')) reload()
     warn('')
     setDetail(target)
     setProfile(refreshDaily)
@@ -195,6 +201,22 @@ function App({ player, switchPlayer, homeView }: AppProps) {
     return [...paused.current.values()].findLast(r => r.sim.kind === id)
   }
 
+  const swipeTarget=useRef<GameId|null>(null)
+  function swipe(next:GameId) {
+    if (session?.mode.type==='solo' && session.sim.tick<120) {
+      try { sessionStorage.setItem('skip:'+ (player?.handle??'guest')+':'+game,String(Date.now())) } catch { /* optional */ }
+    }
+    swipeTarget.current=preference('auto')?next:null
+    select(next)
+  }
+  useEffect(()=>{
+    if(!inPlay || panel || session || loading || swipeTarget.current!==game) return
+    const timer=setTimeout(()=>{
+      swipeTarget.current=null
+      void launch(game)
+    },180)
+    return ()=>clearTimeout(timer)
+  },[game,inPlay,panel,session,loading])
   function select(next: GameId) {
     launchId.current++
     setLoading(false)
@@ -238,6 +260,7 @@ function App({ player, switchPlayer, homeView }: AppProps) {
 
   async function launch(id: GameId, requested?: Mode, restart = false) {
     if (loading) return
+    swipeTarget.current=null
     const mode = requested ?? suspended(id)?.mode ?? { type: 'solo' }
     const key = sessionKey(id, mode)
     if (session?.phase === 'paused' && sessionKey(game,session.mode) !== key) {
@@ -314,11 +337,11 @@ function App({ player, switchPlayer, homeView }: AppProps) {
       rail={!session}/>
   return <main className={profile.motion ? '' : 'no-motion'}>
     <Activity mode={inPlay ? 'hidden' : 'visible'}>
-      <Hub page={page} navigate={navigate} open={open} profile={profile} player={player} game={game}
+      <Hub network={network} page={page} navigate={navigate} open={open} profile={profile} player={player} game={game}
         launch={launch} toggle={favorite} account={account} feed={social} homeView={homeView}
         paused={order.filter(id => paused.current.has(`solo:${id}`))}/>
     </Activity>
-    <Feed game={game} order={order} select={select} playing={!!session || loading} blocked={!!panel} motion={profile.motion}
+    <Feed game={game} order={order} select={swipe} playing={!!session || loading} blocked={!!panel} motion={profile.motion}
       visible={inPlay} actions={inPlay && interactions}>
       {order.map((id, i) => {
         const active = id === game
@@ -345,7 +368,10 @@ function App({ player, switchPlayer, homeView }: AppProps) {
     {panel && <Menus key={panel} game={game} panel={panel} p={profile} ship={ship} update={setProfile} change={change}
       open={open} play={play}>
       {notice && <p className="board-error" role="alert">{notice}</p>}
+      {panel === 'club' && player && <Club open={open}/>}
+      {panel === 'inbox' && player && <Inbox state={network} open={open}/>}
       {panel === 'comments' && <Comments target={detail} name={profile.name} player={player} open={open} changed={social.update}/>}
+      {panel === 'share' && player && <Repost target={detail}/>}
       {panel === 'share' && <ShareLink type={isGame(detail) ? 'game' : 'remix'} code={detail}
         game={isGame(detail) ? detail : undefined}/>}
       {panel === 'game' && <GameOptions game={game} open={open} navigate={navigate}/>}
