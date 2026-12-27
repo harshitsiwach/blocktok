@@ -268,3 +268,71 @@
   .mk-brushes button { flex: 0 0 60px; }
 }
 @media (prefers-reduced-motion: reduce) { .mk-home *, .mk-editor *, .mk-dialog, .mk-dialog * { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; } }
+
+/* A first game in four questions */
+.mk-guide { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(300px, 38%); gap: 0 30px; width: min(1240px, 100%); height: 100%; margin: 0 auto; padding: 18px 26px 22px; }
+.mk-guide header { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding-bottom: 14px; }
+.mk-guide header button { width: 44px; height: 44px; border-radius: 50%; background: #ffffff14; }
+.mk-guide ol { flex: 1; display: flex; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.mk-guide li { flex: 1; height: 7px; border-radius: 4px; background: #ffffff21; transition: background .3s; }
+.mk-guide li.on { background: #ffca29; }
+.mk-ask { overflow: hidden auto; padding: 4px 6px 24px 4px; scrollbar-width: thin; animation: mk-rise .35s cubic-bezier(.2, 1, .3, 1); }
+.mk-ask h1 { margin-bottom: 18px; font-size: clamp(28px, 3.6vw, 44px); letter-spacing: -.04em; }
+.mk-ask h2 { margin: 26px 0 12px; font-size: 20px; letter-spacing: -.02em; }
+.mk-ask button { text-align: left; }
+.mk-ask [aria-pressed=true] { box-shadow: 0 0 0 3px #ffca29; background: #ffca2926; }
+.mk-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.mk-kinds button { display: grid; justify-items: start; align-content: start; gap: 2px; padding: 9px 9px 14px; border-radius: 24px; background: #ffffff0f; transition: transform .25s cubic-bezier(.2, 1.3, .4, 1); }
+.mk-kinds button:hover { transform: translateY(-4px); background: #ffffff1a; }
+.mk-kinds img { width: 100%; aspect-ratio: 1.6; object-fit: cover; margin-bottom: 8px; border-radius: 17px; }
+.mk-kinds b, .mk-kinds small { padding: 0 6px; }
+.mk-kinds b { font-size: 17px; }
+.mk-kinds small { color: #a9aec0; font-size: 14px; line-height: 1.35; }
+.mk-faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 11px; }
+.mk-faces button { aspect-ratio: 1; display: grid; place-items: center; border-radius: 24px; background: #ffffff0f; }
+.mk-faces img { width: 66%; transition: transform .3s cubic-bezier(.2, 1.6, .4, 1); }
+.mk-faces button:is(:hover, [aria-pressed=true]) img { transform: scale(1.16) rotate(-5deg); }
+.mk-own { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.mk-own button, .mk-manners button { display: flex; align-items: center; gap: 9px; min-height: 50px; padding: 0 18px; border-radius: 25px; background: #ffffff12; font-weight: 650; }
+.mk-own svg { width: 19px; }
+.mk-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 11px; }
+.mk-places button { display: grid; gap: 6px; padding: 6px 6px 10px; border-radius: 19px; background: #ffffff0f; text-align: center; font-size: 15px; }
+.mk-places canvas { width: 100%; border-radius: 14px; }
+.mk-manners { display: flex; flex-wrap: wrap; gap: 9px; }
+.mk-manners button { padding: 4px 18px 4px 7px; }
+.mk-ask .mk-field-label input { font-size: 22px; padding: 14px 18px; }
+.mk-hardness { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 11px; }
+.mk-hardness button { display: grid; gap: 2px; padding: 15px 18px; border-radius: 20px; background: #ffffff0f; }
+.mk-hardness b { font-size: 18px; }
+.mk-hardness small { color: #a9aec0; font-size: 14px; }
+.mk-guide aside { grid-row: 2 / 4; grid-column: 2; position: relative; align-self: center; width: 100%; max-width: 400px; justify-self: center; aspect-ratio: .74; max-height: 100%; border-radius: 34px; overflow: hidden; background: #0d1020; box-shadow: 0 0 0 1px #ffffff2b, 0 34px 80px #000a; }
+.mk-guide aside > :first-child { position: absolute; inset: 0; width: 100%; height: 100%; animation: mk-fade .4s; }
+.mk-guide aside p { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 60px 22px 20px; background: linear-gradient(transparent, #060814e8); font-size: 15px; color: #d3d7e6; }
+.mk-guide aside b { display: block; font: italic 900 27px/1.05 Exo, sans-serif; color: #fff; }
+.mk-guide footer { grid-column: 1; padding-top: 12px; }
+.mk-guide footer .mk-go { min-width: 220px; animation: none; }
+.mk-find { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.mk-find button { display: flex; align-items: center; gap: 7px; padding: 0 14px; border-radius: 14px; background: #ffffff17; font-size: 14.5px; font-weight: 650; }
+.mk-find button:hover { background: #ffffff26; }
+.mk-find svg { width: 18px; }
+.mk-levels { position: absolute; left: 13px; top: 13px; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - 84px); padding: 5px; border-radius: 17px; background: #0a0c18d1; border: 1px solid #ffffff2b; }
+.mk-levels button { min-width: 38px; height: 38px; padding: 0 11px; border-radius: 12px; font-size: 15px; font-weight: 750; }
+.mk-levels button:hover { background: #ffffff1f; }
+.mk-levels [aria-pressed=true] { background: #ffca29; color: #1a1300; }
+.mk-levels .more { display: flex; align-items: center; gap: 4px; }
+.mk-levels svg { width: 16px; }
+.mk-levels select { height: 38px; padding: 0 8px; border: 0; border-radius: 12px; background: #ffffff17; color: #fff; font: 600 14px Space, sans-serif; }
+.mk-field:has(.mk-levels) .mk-hint { top: auto; bottom: 14px; }
+@media (max-width: 860px) {
+  .mk-guide { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 0; padding: 12px 14px; }
+  .mk-guide aside { grid-row: auto; grid-column: 1; position: absolute; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); width: 104px; border-radius: 20px; aspect-ratio: .8; pointer-events: none; }
+  .mk-guide aside p { display: none; }
+  .mk-guide footer { display: flex; min-height: 140px; align-items: center; padding: 0 118px 0 0; }
+  .mk-guide footer .mk-go { flex: 1; min-width: 0; }
+  .mk-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .mk-guide:not(:has(footer)) aside { display: none; }
+  .mk-field:has(.mk-levels) .mk-hint { bottom: 62px; }
+}
+.mk-ask input { width: 100%; border: 1px solid #ffffff2b; border-radius: 17px; background: #080a12; color: #fff; font-family: inherit; font-weight: 650; }
+.mk-ask input:focus { outline: none; border-color: #ffca29; box-shadow: 0 0 0 4px #ffca2926; }
+.mk-hardness button { justify-content: start; grid-template-columns: minmax(0, 1fr); }

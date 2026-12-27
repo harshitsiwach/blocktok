@@ -17,6 +17,8 @@ COPY --from=build /app/node_modules/ node_modules/
 COPY --from=build /app/dist/ dist/
 COPY --from=build /app/server/ server/
 COPY --from=build /app/shared/ shared/
+# Link previews and app icons are drawn with the maker's own drawing code.
+COPY --from=build /app/client/src/maker/ client/src/maker/
 EXPOSE 8080
 # A newly mounted volume belongs to root. Give the app only its own directory.
 CMD ["sh", "-c", "install -d -m 700 -o node -g node \"$DATA_DIR\" && exec setpriv --reuid=node --regid=node --init-groups node server/index.ts"]

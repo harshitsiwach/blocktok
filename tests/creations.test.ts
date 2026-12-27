@@ -36,7 +36,8 @@ test('anyone can browse published games, but publishing and reacting need a veri
   assert.equal(seen.mine, false)
   assert.deepEqual(seen.doc, game())
   await call('', `/${made.id}/like`, 'PUT', undefined, 401)
-  await call('', '?feed=mine', 'GET', undefined, 401)
+  // A creator's own page is public, so it opens before any signature. It just cannot say what the viewer liked.
+  await call('', '?feed=mine', 'GET', undefined, 400)
   assert.equal((await call('B', '?feed=mine')).items.length, 0)
   assert.equal((await call('A', '?feed=mine')).items.length, 1)
 })

@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEven
 import { ChevronDown, ChevronUp, Flag, Heart, MessageCircle, Play, Share2, SquarePlus, Users, WandSparkles } from 'lucide-react'
 import { isGame } from '../../shared/catalog.ts'
 import { originals } from '../../shared/official.ts'
+import { CoinArt } from './coins/Coin.tsx'
 import { bests, compact, entryOf, originalOf, useSocial, type Entry } from './library.tsx'
-import { ask, problemText, type Game, type Tally } from './maker/api.tsx'
+import { ask, problemText, type Game, type Tally } from './maker/api.ts'
 import { LiveCover } from './maker/Cover.tsx'
 
 const feeds = [['you', 'For you'], ['players', 'Community'], ['originals', 'Originals']] as const
@@ -17,12 +18,12 @@ export function Actions({ entry, rail }: { entry: Entry; rail?: boolean }) {
     <button aria-label="Comments" onClick={() => discuss(entry)}><i><MessageCircle/></i><span>{t?.comments ? compact(t.comments) : 'Comment'}</span></button>
     <button aria-label="Share" onClick={() => share(entry)}><i><Share2/></i><span>Share</span></button>
     {entry.doc && <button aria-label="Remix" onClick={() => remix(entry)}><i><WandSparkles/></i><span>Remix</span></button>}
-    {entry.made && !entry.made.mine && <button aria-label="Report" onClick={() => void attempt('to report games', async () => { await ask(token, `/${entry.target}/report`, 'POST', {}); say('Reported. Thanks for looking out.') })}><i><Flag/></i><span>Report</span></button>}
+    {entry.made && !entry.made.mine && <button aria-label="Report" onClick={() => void attempt(async () => { await ask(token, `/${entry.target}/report`, 'POST', {}); say('Reported. Thanks for looking out.') })}><i><Flag/></i><span>Report</span></button>}
   </div>
 }
 
 function Slide({ entry, active, near, place, total }: { entry: Entry; active: boolean; near: boolean; place: number; total: number }) {
-  const { tallies, like, play } = useSocial(), t = tallies[entry.target], best = active ? bests()[entry.target]?.score : 0
+  const { tallies, like, play, open } = useSocial(), t = tallies[entry.target], coin = entry.made?.coin, best = active ? bests()[entry.target]?.score : 0
   const [hearts, burst] = useState<{ id: number; x: number; y: number }[]>([]), tap = useRef({ time: 0, x: 0, y: 0 }), go = useRef<HTMLButtonElement>(null)
   function touch(e: PointerEvent<HTMLElement>) {
     if ((e.target as Element).closest('button')) return
@@ -47,6 +48,7 @@ function Slide({ entry, active, near, place, total }: { entry: Entry; active: bo
       <h1>{entry.title}</h1>
       <p className="by">by {entry.made?.mine ? 'you' : entry.by}{entry.made?.remix && <> / remix of {entry.made.remix.title}</>}{!!t?.players && <em><Users/>{compact(t.players)} played</em>}</p>
       {entry.about && <p className="about">{entry.about}</p>}
+      {coin && <button className="coin-chip" onClick={() => open(`token/${coin.id}`)}><CoinArt coin={coin}/>Score to earn {coin.symbol}</button>}
       <div className="reel-go">
         <button className="sun" ref={go} aria-label={`Play ${entry.title}`} onClick={e => play(entry, e)}><Play fill="currentColor"/>Play</button>
         {!!best && <span>Your best<b>{best.toLocaleString('en-US')}</b></span>}

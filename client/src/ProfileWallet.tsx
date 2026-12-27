@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDownLeft, ArrowUpRight, Check, Copy, ExternalLink, RefreshCw, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowDownLeft, ArrowUpRight, Check, ChevronDown, Copy, ExternalLink, RefreshCw, X } from 'lucide-react'
+import { FreeSol } from './coins/act.tsx'
+import { useSocial } from './library.tsx'
+import type { Session } from './session.tsx'
 import { displaySOL, explorer, network, type Quote, type WalletPort } from './sol.ts'
 
-export type QR=(address:string)=>ReactNode
-
-export function ProfileWallet({wallet,qr}:{wallet:WalletPort;qr:QR}){
+export function ProfileWallet({wallet,session}:{wallet:WalletPort;session:Session}){
+  const {wallets}=useSocial(),active=session.wallets.find(w=>w.address===wallet.address)
   const [balance,setBalance]=useState<bigint>()
   const [offline,unavailable]=useState(false)
   const [view,show]=useState<'main'|'receive'|'send'|'review'|'receipt'>('main')
@@ -70,6 +72,7 @@ export function ProfileWallet({wallet,qr}:{wallet:WalletPort;qr:QR}){
     catch {warn('Select and copy the address above.')}
   }
   return <section className="bt-wallet">
+    {active&&view==='main'&&<button className="which" onClick={wallets}><img src={active.icon} alt=""/><span><b>{active.name}</b><small>{active.own?'Made for you. Tap to connect your own.':'Pays and gets paid. Tap to switch.'}</small></span><ChevronDown/></button>}
     <header><span className="chain"><i/>{network}</span>
       {view==='main'?<button aria-label="Refresh balance" onClick={()=>refresh(v=>v+1)}><RefreshCw/></button>
         :<button aria-label="Close transfer" disabled={busy} onClick={close}><X/></button>}</header>
@@ -82,11 +85,12 @@ export function ProfileWallet({wallet,qr}:{wallet:WalletPort;qr:QR}){
         <button className="sun" onClick={()=>show('receive')}><ArrowDownLeft/>Receive</button>
         <button className="night" disabled={!!signature&&status==='pending'} onClick={()=>show('send')}><ArrowUpRight/>Send</button>
       </div>
+      {balance!==undefined&&balance<20_000_000n&&!offline&&<p className="free-sol">Nothing to spend yet?<FreeSol done={()=>refresh(v=>v+1)}/></p>}
       {signature && <button className="quiet" onClick={()=>show('receipt')}>Last transfer · {status} ↗</button>}
     </>}
     {view==='receive' && <>
       <h2>Receive SOL</h2>
-      <div className="qr">{qr(wallet.address)}</div>
+      <div className="qr">{session.qr(wallet.address)}</div>
       <p>In your other wallet, select Solana Devnet and scan or paste this address.</p>
       <code>{wallet.address}</code>
       <button className="sun" onClick={copyAddress}>{copied?<><Check/>Copied</>:<><Copy/>Copy address</>}</button>
@@ -106,7 +110,7 @@ export function ProfileWallet({wallet,qr}:{wallet:WalletPort;qr:QR}){
       <div className="summary">Amount <strong>{displaySOL(quote.amount)} SOL</strong></div>
       <div className="summary">Network fee <strong>{displaySOL(quote.fee)} SOL</strong></div>
       <div className="summary">Total <strong>{displaySOL(quote.amount+quote.fee)} SOL</strong></div>
-      <button className="sun" disabled={busy} onClick={submit}>{busy?'Waiting for Privy…':'Confirm with Privy'}</button>
+      <button className="sun" disabled={busy} onClick={submit}>{busy?'Waiting for your wallet…':'Confirm and send'}</button>
       <button className="quiet" disabled={busy} onClick={()=>{review(undefined);show('send')}}>Edit transfer</button>
     </>}
     {view==='receipt' && <>

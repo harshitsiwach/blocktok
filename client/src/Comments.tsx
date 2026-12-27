@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { SendHorizontal, Trash2, X } from 'lucide-react'
 import { useSocial, type Entry } from './library.tsx'
-import { ask, needsProof, problemText, Verify, type Remark, type Tally } from './maker/api.tsx'
+import { ask, problemText, type Remark, type Tally } from './maker/api.ts'
 
 const since = (iso: string) => {
   const m = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000))
@@ -11,7 +11,7 @@ const since = (iso: string) => {
 export function Comments({ entry, close }: { entry: Entry; close: () => void }) {
   const { token, note, tallies } = useSocial(), box = useRef<HTMLDialogElement>(null)
   const [items, set] = useState<Remark[]>([]), [more, setMore] = useState(false), [page, turn] = useState(0), [state, settle] = useState<'loading' | 'ready'>('loading')
-  const [draft, edit] = useState(''), [busy, lock] = useState(false), [error, warn] = useState(''), [proof, need] = useState(false)
+  const [draft, edit] = useState(''), [busy, lock] = useState(false), [error, warn] = useState('')
   const path = `/${entry.target}/comments`
   useEffect(() => { const el = box.current!; el.showModal(); return () => el.close() }, [])
   async function load(n: number) {
@@ -31,7 +31,7 @@ export function Comments({ entry, close }: { entry: Entry; close: () => void }) 
       note((await act()).items)
       await load(0)
       return true
-    } catch (e) { if (needsProof(e)) need(true); else warn(problemText(e)) } finally { lock(false) }
+    } catch (e) { warn(problemText(e)) } finally { lock(false) }
   }
   async function send() {
     const text = draft.trim()
@@ -52,7 +52,6 @@ export function Comments({ entry, close }: { entry: Entry; close: () => void }) 
         {more && <button className="soft" disabled={state === 'loading'} onClick={() => void load(page + 1)}>Older comments</button>}
       </div>
       {error && <p role="alert">{error}</p>}
-      {proof && <Verify token={token} why="to comment" done={() => { need(false); void send() }}/>}
       <form onSubmit={e => { e.preventDefault(); void send() }}>
         <input aria-label="Add a comment" placeholder="Add a comment" maxLength={280} value={draft} onChange={e => edit(e.target.value)}/>
         <button aria-label="Send comment" disabled={busy || !draft.trim()}><SendHorizontal/></button>

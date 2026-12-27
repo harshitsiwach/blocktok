@@ -1,0 +1,680 @@
+/// BlockTok. Four answers make a game, somebody plays it well, and the score wins its token.
+/// 21 s at 120 BPM, so a beat is 500 ms and every cut, tap and landing sits on one. Portrait is 540 x 960 points.
+/// `--set shape=wide` lays the same film out at 960 x 540 with the games on a phone. All footage is the app playing itself.
+/// `--set cut=strike`, `powder` or `slice` makes an 8 s portrait teaser for one game instead.
+namespace bloodshot.blocktok
+
+priv const DIR: str = "target/film"
+priv const DISPLAY: u8 = 16u8
+priv const BOLD: u8 = 17u8
+priv const TEXT: u8 = 18u8
+
+priv const BG: ui.Color = ui.Color.srgb(9u8, 11u8, 22u8, 1.0)
+priv const CARD: ui.Color = ui.Color.srgb(29u8, 32u8, 52u8, 1.0)
+priv const RAIL: ui.Color = ui.Color.srgb(58u8, 63u8, 92u8, 1.0)
+priv const WHITE: ui.Color = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+priv const SOFT: ui.Color = ui.Color.srgb(214u8, 218u8, 232u8, 1.0)
+priv const GOLD: ui.Color = ui.Color.srgb(255u8, 202u8, 41u8, 1.0)
+priv const INK: ui.Color = ui.Color.srgb(24u8, 18u8, 0u8, 1.0)
+priv const PINK: ui.Color = ui.Color.srgb(255u8, 95u8, 143u8, 1.0)
+priv const SKY: ui.Color = ui.Color.srgb(81u8, 223u8, 251u8, 1.0)
+priv const MINT: ui.Color = ui.Color.srgb(125u8, 255u8, 154u8, 1.0)
+
+// Picture slots, in the order `film` loads them.
+priv const LOGO: u32 = 1u32
+priv const SHADE: u32 = 2u32
+priv const SHADE_TOP: u32 = 3u32
+priv const BEZEL: u32 = 4u32
+priv const COIN: u32 = 5u32
+priv const GLOWS: u32 = 6u32
+priv const SENDS: u32 = 10u32
+priv const KINDS: u32 = 14u32
+priv const HEROES: u32 = 20u32
+priv const PLACES: u32 = 26u32
+
+priv fn beat(n: u64) -> u64 { bloodshot.BeatGrid.new(120.0).beat_ns(n) }
+priv fn ms(n: u64) -> u64 { bloodshot.ms(n) }
+priv fn back(t: u64, n: u64) -> u64 { if t > n { t - n } else { 0u64 } }
+
+// The app's own gesture. It crosses the middle of the screen on the beat.
+priv fn swipe(t: u64, at: u64) -> f32 { bloodshot.curve_window(t, back(at, ms(170)), ms(340), bloodshot.Ease.whip()) }
+priv fn arrive(t: u64, at: u64) -> f32 { bloodshot.curve_window(t, at, ms(420), bloodshot.Ease.snap()) }
+priv fn fade(t: u64, at: u64, long: u64) -> f32 { bloodshot.ramp(t, at, ms(long)) }
+// What a swipe of `travel` points covers while the shutter is open, drawn as one streak instead of eight ghosts.
+priv fn streak(t: u64, at: u64, travel: f32) -> bloodshot.gpu.LayerEffect {
+    let open = ms(4)
+    let moved = (swipe(t + open, at) - swipe(back(t, open), at)) * travel * 2.0
+    bloodshot.gpu.LayerEffect.directional_blur(bloodshot.gpu.DirectionalBlur.bridge_taps(0.0, moved, 8u8))
+}
+priv fn swiping(t: u64, at: u64) -> bool { t + ms(180) > at && t < at + ms(180) }
+// Lands a little past its size and settles.
+priv fn pop(t: u64, at: u64) -> f32 {
+    let u = bloodshot.curve_window(t, at, ms(260), bloodshot.Ease.snap())
+    u * (1.0 + 0.09 * (1.0 - bloodshot.curve_window(t, at + ms(120), ms(260), bloodshot.Ease.snap())))
+}
+
+pub struct Launch {
+    wide: bool
+    // Which cut this is: the launch film, or the teaser for one game.
+    cut: u64
+    strike: bloodshot.VideoPlate
+    powder: bloodshot.VideoPlate
+    slice: bloodshot.VideoPlate
+    hopper: bloodshot.VideoPlate
+    rally: bloodshot.VideoPlate
+    display: bloodshot.FaceTable
+    bold: bloodshot.FaceTable
+    text: bloodshot.FaceTable
+}
+
+// One line of type, set and measured with the font's own table.
+priv fn say(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, key: str, line: str, x: f32, y: f32, size: f32, face: u8, ink: ui.Color) {
+    let style = bloodshot.TypeStyle.new(size, face, ink)
+    if face == DISPLAY { r.display.type_line(mut v, mut st, key, line, x, y, style, 0.0, 0) }
+    else if face == BOLD { r.bold.type_line(mut v, mut st, key, line, x, y, style, 0.0, 0) }
+    else { r.text.type_line(mut v, mut st, key, line, x, y, style, 0.0, 0) }
+}
+priv fn width(r: Launch, line: str, size: f32, face: u8) -> f32 { if face == DISPLAY { r.display.advance(line, size) } else if face == BOLD { r.bold.advance(line, size) } else { r.text.advance(line, size) } }
+priv fn centred(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, key: str, line: str, cx: f32, y: f32, size: f32, face: u8, ink: ui.Color) {
+    say(r, mut v, mut st, key, line, cx - width(r, line, size, face) * 0.5, y, size, face, ink)
+}
+
+priv fn screen(r: Launch) -> ui.Rect { if r.wide { ui.Rect.new(610.0, 30.0, 270.0, 480.0) } else { ui.Rect.new(0.0, 0.0, 540.0, 960.0) } }
+
+// Two lines that rise together, are read, and get out of the way.
+priv fn headline(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, key: str, a: str, b: str, t: u64, from: u64, to: u64) {
+    if t < from || t >= to + ms(200) { return }
+    // The first one is simply there, so the film says something from its first frame.
+    let into: f32 = if from == 0 { 1.0 } else { arrive(t, from) }
+    let clear: f32 = if from == 0 { 1.0 } else { fade(t, from, 120) }
+    let out = fade(t, to, 180)
+    let (x, y, size) = if r.wide { (66.0f32, 200.0f32, 56.0f32) } else { (34.0f32, 62.0f32, 54.0f32) }
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 26.0 * (1.0 - into) - 10.0 * out, opacity: clear * (1.0 - out) })
+    say(r, mut v, mut st, "${key}a", a, x, y, size, BOLD, WHITE)
+    say(r, mut v, mut st, "${key}b", b, x, y + size * 1.04, size, BOLD, WHITE)
+    st.layer_end(v)
+}
+
+// One game in the feed: the picture, a shade, and its name where the app puts it.
+priv fn reel(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, key: str, plate: bloodshot.VideoPlate, at: u64, y: f32, name: str, kind: str) {
+    let s = screen(r)
+    if y <= -s.h || y >= s.h { return }
+    let k = s.w / 540.0
+    let top = s.y + y
+    st.bleed_begin(v)
+    st.video_clipped(plate, at, ui.Rect.new(s.x, top, s.w, s.h), s, 1.0, false)
+    st.image_clipped(SHADE, ui.Rect.new(s.x, top + s.h * 0.6, s.w, s.h * 0.4), s, 1.0, false)
+    if !r.wide { st.image_clipped(SHADE_TOP, ui.Rect.new(s.x, top, s.w, s.h * 0.36), s, 1.0, false) }
+    say(r, mut v, mut st, "${key}n", name, s.x + 34.0 * k, top + s.h - 150.0 * k, 62.0 * k, DISPLAY, WHITE)
+    say(r, mut v, mut st, "${key}k", kind, s.x + 36.0 * k, top + s.h - 70.0 * k, 26.0 * k, TEXT, SOFT)
+    st.bleed_end(v)
+}
+
+priv fn feed(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, t: u64, shot: u64) {
+    let s = screen(r)
+    let away = swipe(t, beat(8))
+    if away >= 1.0 { return }
+    let h = s.h
+    let one = swipe(t, beat(2))
+    let two = swipe(t, beat(4))
+    let three = swipe(t, beat(6))
+    let lift = if r.wide { 0.0f32 } else { away * h }
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { ty: if r.wide { -away * 560.0 } else { 0.0 } })
+    reel(r, mut v, mut st, "r1", r.strike, shot, -one * h, "Rift Strike", "Shooter")
+    reel(r, mut v, mut st, "r2", r.powder, back(shot, beat(2) - ms(170)), (1.0 - one - two) * h, "Powder Rush", "Snowboarding")
+    reel(r, mut v, mut st, "r3", r.slice, back(shot, beat(4) - ms(170)), (1.0 - two - three) * h, "Blade Frenzy", "Slicing")
+    reel(r, mut v, mut st, "r4", r.hopper, back(shot, beat(6) - ms(170)), (1.0 - three) * h - lift, "Cluck Crossing", "Made in the app")
+    for n in 1..5 { if swiping(t, beat(n * 2)) { st.layer_effect(streak(t, beat(n * 2), h)) } }
+    st.layer_end(v)
+    if r.wide { bezel(mut v, mut st, -away * 560.0) }
+}
+
+priv fn bezel(mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, ty: f32) {
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { ty })
+    st.bleed_begin(v)
+    st.image(BEZEL, ui.Rect.new(600.0, 20.0, 290.0, 500.0), 1.0)
+    st.bleed_end(v)
+    st.layer_end(v)
+}
+
+// A finger: it comes down on the beat, and the ring leaves where it landed.
+priv fn finger(mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, key: str, x: f32, y: f32, t: u64, at: u64) {
+    if t + ms(260) < at || t > at + ms(420) { return }
+    let down = bloodshot.curve_window(t, back(at, ms(240)), ms(240), bloodshot.Ease.exit())
+    let after = bloodshot.ramp(t, at, ms(320))
+    let radius = 30.0 - 9.0 * down
+    let ring = 24.0 + 44.0 * arrive(t, at)
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 60.0 * (1.0 - down), tx: 26.0 * (1.0 - down), opacity: fade(t, back(at, ms(240)), 110) * (1.0 - after) })
+    let _ = bloodshot.draw_panel_spec(mut v, "${key}d", ui.Rect.new(x - radius, y - radius, radius * 2.0, radius * 2.0), bloodshot.PanelSpec { radius, fill: ui.Color.srgb(255u8, 255u8, 255u8, 0.86) })
+    if t >= at {
+        let _ = bloodshot.draw_panel_spec(mut v, "${key}r", ui.Rect.new(x - ring, y - ring, ring * 2.0, ring * 2.0), bloodshot.PanelSpec { radius: ring, border: WHITE, border_w: 3.0 })
+    }
+    st.layer_end(v)
+}
+
+@derive(Copy)
+priv struct Grid { x: f32, y: f32, w: f32, h: f32, gap: f32, cols: u64, label: f32 }
+
+priv fn grid(r: Launch) -> Grid {
+    if r.wide { Grid { x: 452.0, y: 113.0, w: 146.0, h: 150.0, gap: 14.0, cols: 3, label: 17.0 } }
+    else { Grid { x: 34.0, y: 224.0, w: 228.0, h: 218.0, gap: 16.0, cols: 2, label: 23.0 } }
+}
+priv fn Grid.across(g: Grid) -> f32 { g.w * g.cols.to_f32() + g.gap * (g.cols - 1).to_f32() }
+priv fn Grid.spot(g: Grid, i: u64) -> (f32, f32) { (g.x + (i % g.cols).to_f32() * (g.w + g.gap), g.y + (i / g.cols).to_f32() * (g.h + g.gap)) }
+
+// Six cards, one question. `pick` is the one that gets tapped, at `tap`.
+priv fn question(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, key: str, slot: u32, names: [str; 6], t: u64, from: u64, tap: u64, to: u64, pick: u64) {
+    let leave = bloodshot.curve_window(t, back(to, ms(170)), ms(200), bloodshot.Ease.exit())
+    if t < back(from, ms(120)) || leave >= 1.0 { return }
+    let g = grid(r)
+    let chosen = pop(t, tap)
+    for i in 0..6 {
+        let step = back(from, ms(60)) + ms(35 * i)
+        let into = arrive(t, step)
+        let (x, y) = g.spot(i)
+        let mine = i == pick
+        let dim: f32 = if mine { 1.0 } else { 1.0 - 0.7 * fade(t, tap, 160) }
+        let scale = if mine { 1.0 + 0.055 * chosen } else { 1.0 - 0.03 * chosen }
+        st.layer_begin(v, bloodshot.gpu.LayerTransform {
+            anchor_x: x + g.w * 0.5, anchor_y: y + g.h * 0.5, sx: scale, sy: scale
+            ty: 90.0 * (1.0 - into), tx: -26.0 * leave, opacity: fade(t, step, 130) * dim * (1.0 - leave)
+        })
+        let ring = mine && t >= tap
+        // The cards come up from below the edge of the screen.
+        st.bleed_begin(v)
+        let _ = bloodshot.draw_panel_spec(mut v, "${key}c$i", ui.Rect.new(x, y, g.w, g.h), bloodshot.PanelSpec {
+            radius: 26.0, fill: CARD, border: if ring { GOLD } else { RAIL }, border_w: if ring { 5.0 } else { 1.5 }
+        })
+        if names[i].len == 0 {
+            let size = std.num.min<f32>(g.w, g.h) * 0.7
+            st.image(slot + i.to_u32(), ui.Rect.new(x + (g.w - size) * 0.5, y + (g.h - size) * 0.5, size, size), 1.0)
+        } else {
+            let pad: f32 = 9.0
+            let high = (g.w - pad * 2.0) * 0.625
+            st.image(slot + i.to_u32(), ui.Rect.new(x + pad, y + pad, g.w - pad * 2.0, high), 1.0)
+            say(r, mut v, mut st, "${key}t$i", names[i], x + pad + 6.0, y + pad + high + (g.h - high - pad) * 0.5 - g.label * 0.66, g.label, BOLD, WHITE)
+        }
+        st.bleed_end(v)
+        st.layer_end(v)
+    }
+    let (px, py) = g.spot(pick)
+    finger(mut v, mut st, "${key}f", px + g.w * 0.66, py + g.h * 0.62, t, tap)
+}
+
+priv const NAME: [str; 11] = ["S", "Su", "Sug", "Suga", "Sugar", "Sugar ", "Sugar R", "Sugar Ra", "Sugar Ral", "Sugar Rall", "Sugar Rally"]
+priv const TYPE_FROM: u64 = 8_640_000_000
+priv const KEY_GAP: u64 = 52_000_000
+
+priv fn naming(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, t: u64) {
+    let from = beat(17)
+    let tap = beat(19)
+    if t < back(from, ms(120)) || t >= beat(20) { return }
+    let g = grid(r)
+    let wide = g.across()
+    let into = arrive(t, back(from, ms(60)))
+    let y = g.y + (if r.wide { 132.0 } else { 190.0 })
+    let picks: [u32; 3] = [KINDS + 1u32, HEROES + 2u32, PLACES + 3u32]
+    let each = (wide - g.gap * 2.0) / 3.0
+    let high = each * 0.625 + 18.0
+    for i in 0..3 {
+        let at = back(from, ms(40)) + ms(50 * i)
+        let left = g.x + i.to_f32() * (each + g.gap)
+        let top = y - high - g.gap - 4.0
+        st.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 70.0 * (1.0 - arrive(t, at)), opacity: fade(t, at, 130) })
+        let _ = bloodshot.draw_panel_spec(mut v, "s$i", ui.Rect.new(left, top, each, high), bloodshot.PanelSpec { radius: 22.0, fill: CARD, border: RAIL, border_w: 1.5 })
+        let size = high - 24.0
+        st.image(picks[i], if i == 1 { ui.Rect.new(left + (each - size) * 0.5, top + 12.0, size, size) } else { ui.Rect.new(left + 9.0, top + 9.0, each - 18.0, (each - 18.0) * 0.625 + 11.0) }, 1.0)
+        st.layer_end(v)
+    }
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 90.0 * (1.0 - into), opacity: fade(t, back(from, ms(60)), 130) })
+    let _ = bloodshot.draw_panel_spec(mut v, "field", ui.Rect.new(g.x, y, wide, 92.0), bloodshot.PanelSpec { radius: 24.0, fill: CARD, border: GOLD, border_w: 3.0 })
+    if t >= TYPE_FROM {
+        let n = std.num.min<u64>((t - TYPE_FROM) / KEY_GAP, 10)
+        say(r, mut v, mut st, "name", NAME[n], g.x + 26.0, y + 19.0, 42.0, DISPLAY, WHITE)
+    }
+    st.layer_end(v)
+    let press = pop(t, tap)
+    let by = y + 124.0
+    st.layer_begin(v, bloodshot.gpu.LayerTransform {
+        anchor_x: g.x + wide * 0.5, anchor_y: by + 44.0, sx: 1.0 - 0.05 * press, sy: 1.0 - 0.05 * press
+        ty: 90.0 * (1.0 - arrive(t, from)), opacity: fade(t, from, 130)
+    })
+    let _ = bloodshot.draw_panel_spec(mut v, "go", ui.Rect.new(g.x, by, wide, 88.0), bloodshot.PanelSpec { radius: 44.0, fill: bloodshot.mix_color(GOLD, WHITE, 0.55 * bloodshot.flash(t, tap, ms(300))) })
+    centred(r, mut v, mut st, "gotext", "Create and play", g.x + wide * 0.5, by + 26.0, 29.0, BOLD, INK)
+    st.layer_end(v)
+    finger(mut v, mut st, "gof", g.x + wide * 0.7, by + 48.0, t, tap)
+}
+
+priv fn maker(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, t: u64) {
+    if t < beat(8) - ms(170) || t >= beat(20) { return }
+    let g = grid(r)
+    let into = swipe(t, beat(8))
+    // Progress, the way the app shows it: one part of the bar for each answer.
+    let long = if r.wide { 340.0f32 } else { g.across() }
+    let x = if r.wide { 66.0f32 } else { g.x }
+    let y = if r.wide { 156.0f32 } else { 34.0f32 }
+    let part = (long - 24.0) / 4.0
+    let taps: [u64; 4] = [beat(10), beat(13), beat(16), beat(19)]
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 120.0 * (1.0 - into), opacity: fade(t, beat(8) - ms(60), 160) })
+    for i in 0..4 {
+        let left = x + i.to_f32() * (part + 8.0)
+        let _ = bloodshot.draw_panel_spec(mut v, "p$i", ui.Rect.new(left, y, part, 8.0), bloodshot.PanelSpec { radius: 4.0, fill: RAIL })
+        let full = arrive(t, taps[i])
+        if full > 0.02 { let _ = bloodshot.draw_panel_spec(mut v, "q$i", ui.Rect.new(left, y, std.f32.max(8.0, part * full), 8.0), bloodshot.PanelSpec { radius: 4.0, fill: GOLD }) }
+    }
+    st.layer_end(v)
+    let blank: [str; 6] = ["", "", "", "", "", ""]
+    headline(r, mut v, mut st, "h3", "What kind", "of game?", t, beat(8), beat(11) - ms(150))
+    question(r, mut v, mut st, "k", KINDS, ["Jump & run", "Kart race", "3D shooter", "Space blaster", "Mini golf", "Skate run"], t, beat(8), taps[0], beat(11), 1)
+    headline(r, mut v, mut st, "h4", "Who is", "the hero?", t, beat(11) + ms(60), beat(14) - ms(150))
+    question(r, mut v, mut st, "e", HEROES, blank, t, beat(11) + ms(100), taps[1], beat(14), 2)
+    headline(r, mut v, mut st, "h5", "Where does", "it happen?", t, beat(14) + ms(60), beat(17) - ms(150))
+    question(r, mut v, mut st, "w", PLACES, ["Meadow", "Snow", "City", "Candy", "Desert", "Space"], t, beat(14) + ms(100), taps[2], beat(17), 3)
+    headline(r, mut v, mut st, "h6", "Give it", "a name.", t, beat(17) + ms(60), beat(20))
+    naming(r, mut v, mut st, t)
+}
+
+// Digits in cells of one width, so a running counter stands still.
+priv const DIGITS: [str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+priv fn counter(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, n: u64, cx: f32, y: f32, size: f32) {
+    let cell = 0.6 * size
+    let comma = 0.3 * size
+    let count: u64 = if n >= 1000 { 4 } else if n >= 100 { 3 } else if n >= 10 { 2 } else { 1 }
+    let x = cx + (count.to_f32() * cell + (if n >= 1000 { comma } else { 0.0 })) * 0.5
+    let rest = n
+    for i in 0..count {
+        if i == 3 {
+            x -= comma
+            centred(r, mut v, mut st, "nc", ",", x + comma * 0.5, y, size, DISPLAY, WHITE)
+        }
+        x -= cell
+        let d = rest % 10
+        centred(r, mut v, mut st, "n$i", DIGITS[d], x + cell * 0.5, y, size, DISPLAY, WHITE)
+        rest = rest / 10
+    }
+}
+
+// Where a game can go, one after another, on the half beat.
+priv fn sending(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, t: u64) {
+    let to = beat(28) - ms(60)
+    if t < beat(25) || t >= to + ms(200) { return }
+    let (x, y, size, gap) = if r.wide { (66.0f32, 352.0f32, 72.0f32, 18.0f32) } else { (34.0f32, 198.0f32, 92.0f32, 34.6f32) }
+    for i in 0..4 {
+        let at = beat(25) + ms(250 * i)
+        if t < at { continue }
+        let left = x + i.to_f32() * (size + gap)
+        let big = 0.5 + 0.5 * pop(t, at)
+        st.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: left + size * 0.5, anchor_y: y + size * 0.5, sx: big, sy: big, opacity: fade(t, at, 60) * (1.0 - fade(t, to, 180)) })
+        st.image(SENDS + i.to_u32(), ui.Rect.new(left, y, size, size), 1.0)
+        st.layer_end(v)
+    }
+}
+
+// The game that was just made, played by somebody else.
+priv fn play(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, t: u64, shot: u64) {
+    let start = beat(20)
+    let away = swipe(t, beat(36))
+    if t < start || away >= 1.0 { return }
+    let s = screen(r)
+    let k = s.w / 540.0
+    let punch = 1.0 + 0.07 * (1.0 - bloodshot.curve_window(t, start, ms(520), bloodshot.Ease.snap()))
+    let lift = -away * (if r.wide { 560.0 } else { s.h })
+    let shown = arrive(t, start + ms(60))
+    let named = 1.0 - fade(t, beat(24) - ms(60), 180)
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: s.x + s.w * 0.5, anchor_y: s.y + s.h * 0.55, sx: punch, sy: punch, ty: lift })
+    st.bleed_begin(v)
+    st.video(r.rally, back(shot, start), s, 1.0)
+    st.image(SHADE, ui.Rect.new(s.x, s.y + s.h * 0.6, s.w, s.h * 0.4), named)
+    if !r.wide { st.image(SHADE_TOP, ui.Rect.new(s.x, s.y, s.w, s.h * 0.34), fade(t, beat(24), 200)) }
+    st.bleed_end(v)
+    if swiping(t, beat(36)) { st.layer_effect(streak(t, beat(36), s.h)) }
+    st.layer_end(v)
+    if named > 0.01 {
+        st.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 40.0 * k * (1.0 - shown), opacity: fade(t, start + ms(60), 90) * named })
+        st.bleed_begin(v)
+        say(r, mut v, mut st, "sugar", "Sugar", s.x + 32.0 * k, s.y + s.h - 286.0 * k, 100.0 * k, DISPLAY, WHITE)
+        say(r, mut v, mut st, "rally", "Rally", s.x + 32.0 * k, s.y + s.h - 196.0 * k, 100.0 * k, DISPLAY, WHITE)
+        say(r, mut v, mut st, "byyou", "by you", s.x + 38.0 * k, s.y + s.h - 66.0 * k, 28.0 * k, TEXT, SOFT)
+        st.bleed_end(v)
+        st.layer_end(v)
+    }
+    win(r, mut v, mut st, t, shot, lift)
+    if r.wide { bezel(mut v, mut st, lift) }
+    if r.wide { headline(r, mut v, mut st, "h7", "And it", "already plays.", t, start + ms(120), beat(24) - ms(60)) }
+    headline(r, mut v, mut st, "h8", "Share it", "anywhere.", t, beat(24), beat(28) - ms(60))
+    sending(r, mut v, mut st, t)
+    headline(r, mut v, mut st, "h9", "They play well,", "they win its token.", t, beat(28), beat(36) - ms(170))
+}
+
+priv const SCORE: u64 = 1526
+priv const PRIZE: str = "+33,333"
+
+// The score climbs, stops, and turns into the token on the bar line.
+priv fn win(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, t: u64, shot: u64, lift: f32) {
+    let from = beat(28)
+    let hit = beat(32)
+    if t < from { return }
+    let s = screen(r)
+    let k = s.w / 540.0
+    let cx = s.x + s.w * 0.5
+    let cy = s.y + s.h * (if t < hit + ms(60) { 0.41 } else { 0.47 })
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { ty: lift, opacity: 0.62 * fade(t, hit - ms(80), 160) })
+    st.bleed_begin(v)
+    let _ = bloodshot.draw_panel_spec(mut v, "dark", s, bloodshot.PanelSpec { fill: BG })
+    st.bleed_end(v)
+    st.layer_end(v)
+    if t < hit + ms(60) {
+        let up = bloodshot.curve_window(shot, from + ms(120), beat(31) - from, bloodshot.Ease.glide())
+        let size = 120.0 * k
+        let squeeze = bloodshot.curve_window(t, hit - ms(120), ms(180), bloodshot.Ease.exit())
+        st.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: cx, anchor_y: cy, sx: 1.0 - squeeze, sy: 1.0 - squeeze * 0.6, ty: lift + 30.0 * k * (1.0 - arrive(t, from + ms(80))), opacity: fade(t, from + ms(80), 120) })
+        counter(r, mut v, mut st, (SCORE.to_f32() * up + 0.5).to_u64(), cx, cy - size * 0.6, size)
+        st.layer_effect(bloodshot.gpu.LayerEffect.drop_shadow(bloodshot.gpu.DropShadow { radius_px: 18.0, spread_px: 2.0, dx_px: 0.0, dy_px: 4.0, tint: ui.Color.srgb(5u8, 6u8, 15u8, 0.8) }))
+        st.layer_end(v)
+        return
+    }
+    // Two and a bit turns, and it faces the camera on the last one.
+    let land = bloodshot.curve_window(t, hit, ms(900), bloodshot.Ease.glide())
+    let face = std.f32.max(0.06, std.f32.abs(std.f32.cos((1.0 - land) * 13.2)))
+    let size = 250.0 * k * pop(t, hit)
+    confetti(mut v, mut st, cx, cy, k, t, hit, lift)
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: cx, anchor_y: cy - 40.0 * k, sx: face, ty: lift })
+    st.image(COIN, ui.Rect.new(cx - size * 0.5, cy - 40.0 * k - size * 0.5, size, size), 1.0)
+    st.layer_end(v)
+    let said = hit + ms(260)
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { ty: lift + 26.0 * k * (1.0 - arrive(t, said)), opacity: fade(t, said, 34) })
+    st.bleed_begin(v)
+    centred(r, mut v, mut st, "prize", PRIZE, cx, cy + 104.0 * k, 84.0 * k, DISPLAY, GOLD)
+    centred(r, mut v, mut st, "ticker", "SUGAR", cx, cy + 206.0 * k, 36.0 * k, BOLD, WHITE)
+    st.bleed_end(v)
+    st.layer_end(v)
+}
+
+priv fn scatter(i: u64, salt: u64) -> f32 { (((i * 7919 + salt * 104729 + 41) * 48271) % 2147483647 % 1000).to_f32() / 1000.0 }
+
+priv fn confetti(mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, cx: f32, cy: f32, k: f32, t: u64, at: u64, lift: f32) {
+    let s = bloodshot.secs(t - at)
+    if s > 1.9 { return }
+    let paints: [ui.Color; 5] = [GOLD, PINK, SKY, MINT, WHITE]
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { ty: lift, opacity: 1.0 - bloodshot.ramp(t, at + ms(1200), ms(600)) })
+    st.bleed_begin(v)
+    for i in 0..46 {
+        let a = scatter(i, 1) * 6.283
+        let speed = (150.0 + 330.0 * scatter(i, 2)) * k
+        let drag = 1.0 - std.f32.exp(-2.6 * s)
+        let x = cx + std.f32.cos(a) * speed * drag * 0.8
+        let y = cy - 40.0 * k + std.f32.sin(a) * speed * drag - 70.0 * k * drag + 210.0 * k * s * s
+        let w = (6.0 + 6.0 * scatter(i, 3)) * k
+        let flip = std.f32.abs(std.f32.cos(s * (5.0 + 7.0 * scatter(i, 4))))
+        let _ = bloodshot.draw_panel_spec(mut v, "f$i", ui.Rect.new(x, y, w, std.f32.max(1.5, w * 1.5 * flip)), bloodshot.PanelSpec { radius: 1.5, fill: paints[i % 5] })
+    }
+    st.bleed_end(v)
+    st.layer_end(v)
+}
+
+priv fn closing(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, t: u64, at: u64, promise: str) {
+    if t < at - ms(170) { return }
+    let (w, h) = if r.wide { (960.0f32, 540.0f32) } else { (540.0f32, 960.0f32) }
+    let cx = w * 0.5
+    let top = if r.wide { 92.0f32 } else { 250.0f32 }
+    let into = swipe(t, at)
+    let size: f32 = 148.0
+    let beatscale = 1.0 + 0.05 * bloodshot.flash(t, at, ms(420))
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: cx, anchor_y: top + size * 0.5, sx: beatscale, sy: beatscale, ty: (1.0 - into) * h * 0.8 })
+    st.bleed_begin(v)
+    st.image(LOGO, ui.Rect.new(cx - size * 0.5, top, size, size), 1.0)
+    st.bleed_end(v)
+    st.layer_end(v)
+    let word = at + ms(120)
+    let block = width(r, "Block", 88.0, DISPLAY)
+    let left = cx - (block + width(r, "Tok", 88.0, DISPLAY)) * 0.5
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 40.0 * (1.0 - arrive(t, word)), opacity: fade(t, word, 120) })
+    say(r, mut v, mut st, "block", "Block", left, top + size + 14.0, 88.0, DISPLAY, WHITE)
+    say(r, mut v, mut st, "tok", "Tok", left + block, top + size + 14.0, 88.0, DISPLAY, GOLD)
+    st.layer_end(v)
+    let line = at + ms(500)
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 26.0 * (1.0 - arrive(t, line)), opacity: fade(t, line, 120) })
+    centred(r, mut v, mut st, "tagline", promise, cx, top + size + 136.0, 40.0, BOLD, WHITE)
+    st.layer_end(v)
+    if r.cut > 0 { return }
+    let foot = h - (if r.wide { 62.0 } else { 104.0 })
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: fade(t, line + ms(260), 240) })
+    if r.wide {
+        centred(r, mut v, mut st, "note", "Runs on a test network. Tokens have no real value.", cx, foot, 16.0, TEXT, SOFT)
+    } else {
+        centred(r, mut v, mut st, "note", "Runs on a test network.", cx, foot, 17.0, TEXT, SOFT)
+        centred(r, mut v, mut st, "note2", "Tokens have no real value.", cx, foot + 24.0, 17.0, TEXT, SOFT)
+    }
+    st.layer_end(v)
+}
+
+// A teaser: one game, three lines to say about it, and where to play it.
+priv struct Teaser { first: str, second: str, kind: str, a: [str; 2], b: [str; 2], c: [str; 2] }
+priv fn script(cut: u64) -> Teaser {
+    if cut == 1 { Teaser { first: "Rift", second: "Strike", kind: "Shooter", a: ["Find", "the weak spot."], b: ["Never", "stand still."], c: ["How many waves", "can you last?"] } }
+    else if cut == 2 { Teaser { first: "Powder", second: "Rush", kind: "Snowboarding", a: ["Spin it.", "Flip it."], b: ["Style", "is score."], c: ["Now don't", "look back."] } }
+    else { Teaser { first: "Blade", second: "Frenzy", kind: "Slicing", a: ["Every cut", "is a real cut."], b: ["So slice", "the slices."], c: ["One minute.", "Go."] } }
+}
+priv const TEASER_END: u64 = 12
+
+priv fn teaser(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, t: u64, shot: u64) {
+    let end = beat(TEASER_END)
+    let words = script(r.cut)
+    let away = swipe(t, end)
+    let s = screen(r)
+    if away < 1.0 {
+        let named = 1.0 - fade(t, beat(2) - ms(60), 180)
+        // Each new line lands with a small push in.
+        let push: f32 = 0.0
+        for n in 1..4 { push = std.f32.max(push, bloodshot.flash(t, beat(n * 3 - 1), ms(380))) }
+        let zoom = 1.0 + 0.035 * push
+        st.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: 270.0, anchor_y: 480.0, sx: zoom, sy: zoom, ty: -away * s.h })
+        st.bleed_begin(v)
+        st.video(if r.cut == 1 { r.strike } else if r.cut == 2 { r.powder } else { r.slice }, shot, s, 1.0)
+        st.image(SHADE, ui.Rect.new(0.0, s.h * 0.56, s.w, s.h * 0.44), named)
+        st.image(SHADE_TOP, ui.Rect.new(0.0, 0.0, s.w, s.h * 0.36), fade(t, beat(2) - ms(60), 180))
+        st.bleed_end(v)
+        if swiping(t, end) { st.layer_effect(streak(t, end, s.h)) }
+        st.layer_end(v)
+        if named > 0.01 {
+            st.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: named })
+            say(r, mut v, mut st, "first", words.first, 30.0, s.h - 330.0, 128.0, DISPLAY, WHITE)
+            say(r, mut v, mut st, "second", words.second, 30.0, s.h - 218.0, 128.0, DISPLAY, WHITE)
+            say(r, mut v, mut st, "kind", words.kind, 38.0, s.h - 74.0, 28.0, TEXT, SOFT)
+            st.layer_end(v)
+        }
+        headline(r, mut v, mut st, "t1", words.a[0], words.a[1], t, beat(2), beat(5) - ms(60))
+        headline(r, mut v, mut st, "t2", words.b[0], words.b[1], t, beat(5), beat(8) - ms(60))
+        headline(r, mut v, mut st, "t3", words.c[0], words.c[1], t, beat(8), end - ms(170))
+    }
+    closing(r, mut v, mut st, t, end, "Play it in your browser.")
+}
+
+// The light behind everything. Every answer changes it, so the room is already pink when the candy world opens.
+priv fn room(r: Launch, mut v: ui.View<bloodshot.PreviewMsg>, mut st: bloodshot.Stage, t: u64) {
+    let from: [u64; 6] = [0, beat(10), beat(13), beat(16), beat(36) - ms(170), beat(99)]
+    for i in 0..5 {
+        let on: f32 = if i == 0 { 1.0 } else { fade(t, from[i], 420) }
+        let shown = on * (1.0 - fade(t, from[i + 1], 420))
+        if shown < 0.004 { continue }
+        // It stands behind the games, and moves to the middle for the end.
+        let at = if !r.wide { ui.Rect.new(-260.0, -40.0, 1060.0, 1060.0) } else if i == 4 { ui.Rect.new(50.0, -190.0, 860.0, 860.0) } else { ui.Rect.new(350.0, -160.0, 860.0, 860.0) }
+        st.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: shown })
+        st.bleed_begin(v)
+        st.image(GLOWS + std.num.min<u64>(i, 3).to_u32(), at, 1.0)
+        st.bleed_end(v)
+        st.layer_end(v)
+    }
+}
+
+impl bloodshot.Painter for Launch {
+    fn draw(r: Launch, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        // Footage advances once per frame. Blurring two of its pictures into one would only soften it.
+        let shot = bloodshot.frame_to_ns(sample.frame, stage.output.fps)
+        let root = v.style(ui.Style { bg: .Some(BG) })
+        v.stack("root", ui.Box { style: root, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            if r.cut > 0 { teaser(r, mut v, mut stage, t, shot); return }
+            room(r, mut v, mut stage, t)
+            feed(r, mut v, mut stage, t, shot)
+            headline(r, mut v, mut stage, "h1", "Every swipe", "is a new game.", t, 0, beat(4) - ms(170))
+            headline(r, mut v, mut stage, "h2", "Made by people", "like you.", t, beat(4), beat(8) - ms(170))
+            maker(r, mut v, mut stage, t)
+            play(r, mut v, mut stage, t, shot)
+            closing(r, mut v, mut stage, t, beat(36), "Play it. Make it. Share it.")
+        }
+    }
+}
+
+priv fn music() -> audio.Buffer {
+    let sc = audio.Score.new(audio.Groove.mpc(120.0, 54.0), audio.Key.major(7u8), beat(42))
+    let kit = audio.Rack.braun_kit().punch(0.7)
+    let glass = audio.Rack.glass_fm_pluck()
+    let sub = audio.Rack.warm_analog_sub()
+    // The feed, the question and answer, the game itself, the token, and one last chord.
+    for part in 0..2 {
+        let (a, b) = if part == 0 { (1u32, 2u32) } else { (6u32, 9u32) }
+        sc.drums(kit, .Kick, a, b, "x...x...x...x...", "9...8...9...8...")
+        sc.drums(kit, .Clap, a, b, "....x.......x...", "....7.......7...")
+        sc.drums(kit, .ClosedHat, a, b, "x.x.x.x.x.x.x.x.", "4.6.4.6.4.6.4.7.")
+    }
+    sc.bass(sub, 1u32, 2u32, "1..1..1.5..5..6.", "8..6..7.8..6..7.", 2, 18.0)
+    sc.bass(sub, 6u32, 6u32, "1..1..1.5..5..6.", "9..6..7.8..6..7.", 2, 18.0)
+    sc.bass(sub, 7u32, 7u32, "4..4..4.6..6..5.", "9..6..7.8..6..7.", 2, 18.0)
+    sc.bass(sub, 8u32, 8u32, "4..4..4.5..5..5.", "9..6..7.8..6..7.", 2, 18.0)
+    sc.bass(sub, 9u32, 9u32, "1..1..1.5..5..5.", "9..6..7.8..6..7.", 2, 18.0)
+    sc.chip(.Pulse, .Duty25, 1u32, 2u32, "1.3.5.8.5.3.5.6.", "6.4.5.6.4.4.5.4.", 4)
+    sc.chip(.Pulse, .Duty25, 6u32, 6u32, "8.5.3.5.8.5.9.8.", "7.4.4.5.7.4.6.5.", 4)
+    sc.chip(.Pulse, .Duty25, 7u32, 7u32, "6.4.1.4.6.8.6.5.", "7.4.4.5.6.6.5.4.", 4)
+    sc.chip(.Pulse, .Duty25, 8u32, 8u32, "4.6.8.6.5.7.9.7.", "6.4.6.5.6.5.7.5.", 4)
+    sc.chip(.Pulse, .Duty25, 9u32, 9u32, "8.5.8.9.8.5.3.5.", "8.5.6.7.6.5.4.4.", 4)
+    sc.drums(kit, .ClosedHat, 3u32, 5u32, "..x...x...x...x.", "..5...5...5...6.")
+    sc.pluck(glass, 3u32, 3u32, "1...3...5...3...", "6...4...5...4...", 4)
+    sc.pluck(glass, 4u32, 4u32, "6...4...8...6...", "6...4...5...4...", 4)
+    sc.pluck(glass, 5u32, 5u32, "5...7...9...7.5.", "6...4...6...5.5.", 4)
+    sc.riser_ns(audio.Rack.tension_riser(), beat(18), beat(20), -17.0)
+    sc.pluck(glass, 10u32, 10u32, "1.3.5.8.5.8.9.8.", "8.7.7.9.6.6.6.5.", 4)
+    sc.pluck(glass, 11u32, 11u32, "8...............", "7...............", 4)
+    sc.bass(sub, 10u32, 11u32, "1~~~~~~~~~~~~~~~", "9...............", 2, 10.0)
+    sc.drum_hit(audio.DrumSpec { rack: kit, role: .Kick, at_ns: beat(36), vel: 1.0 })
+    sc.bounce_raw(audio.KitBank.empty())
+}
+
+priv fn theme(cut: u64) -> audio.Buffer {
+    let key = if cut == 1 { audio.Key.d_minor() } else if cut == 2 { audio.Key.major(9u8) } else { audio.Key.pentatonic(7u8) }
+    let sc = audio.Score.new(audio.Groove.mpc(120.0, if cut == 2 { 50.0 } else { 55.0 }), key, beat(16))
+    let kit = audio.Rack.braun_kit().punch(0.8)
+    let glass = audio.Rack.glass_fm_pluck()
+    let sub = audio.Rack.warm_analog_sub()
+    sc.drums(kit, .Kick, 1u32, 3u32, if cut == 3 { "x..x..x.x..x..x." } else { "x...x...x...x..." }, "9..6..7.9..6..7.")
+    sc.drums(kit, .Clap, 1u32, 3u32, "....x.......x...", "....7.......7...")
+    sc.drums(kit, .ClosedHat, 1u32, 3u32, if cut == 1 { "xxxxxxxxxxxxxxxx" } else { "x.x.x.x.x.x.x.x." }, "5364536453645364")
+    if cut == 1 {
+        sc.bass(sub, 1u32, 3u32, "1.11.1.16.66.5.5", "9.67.6.78.67.6.7", 2, 12.0)
+        sc.chip(.Pulse, .Duty25, 1u32, 3u32, "1.5.8.5.6.5.3.2.", "7.4.6.4.6.4.5.4.", 4)
+    } else if cut == 2 {
+        sc.bass(sub, 1u32, 3u32, "1.....1.4.....5.", "9.....6.8.....7.", 2, 30.0)
+        sc.pluck(glass, 1u32, 3u32, "1.3.5.8.6.4.5.7.", "7.5.5.7.6.5.5.6.", 4)
+    } else {
+        sc.bass(sub, 1u32, 3u32, "1..1..3.5..5..3.", "9..6..7.8..6..7.", 2, 12.0)
+        sc.pluck(glass, 1u32, 3u32, "5.3.1.3.5.6.5.3.", "7.5.6.5.7.6.5.5.", 4)
+    }
+    sc.pluck(glass, 4u32, 4u32, "1.3.5.8.5.8.....", "8.7.7.9.6.6.....", 4)
+    sc.bass(sub, 4u32, 4u32, "1~~~~~~~~~~~~~~~", "9...............", 2, 10.0)
+    sc.drum_hit(audio.DrumSpec { rack: kit, role: .Kick, at_ns: beat(TEASER_END), vel: 1.0 })
+    sc.bounce_raw(audio.KitBank.empty())
+}
+
+priv fn teaser_sound(cut: u64, path: str) needs { std.sys.Fs } fails { bloodshot.Error } {
+    let track = audio.sfx.Track.new(beat(16), 48000u32)
+    track.mix_buffer(theme(cut), 0u64, -7.0)
+    track.add_cinema_impact(0.012, if cut == 1 { 0.9 } else { 1.2 }, -9.0)
+    for n in 1..4 { track.whoosh(back(beat(n * 3 - 1), ms(110)), 220.0, 900.0, 3600.0, -0.3, 0.3, .Accent) }
+    track.whoosh(back(beat(TEASER_END), ms(150)), 340.0, 3000.0, 600.0, 0.0, 0.0, .Accent)
+    bloodshot.write_wav_i16(path, track.master_clean(-15.5, -1.6))?
+}
+
+priv fn soundtrack(path: str) needs { std.sys.Fs } fails { bloodshot.Error } {
+    let track = audio.sfx.Track.new(beat(42), 48000u32)
+    track.mix_buffer(music(), 0u64, -7.0)
+    for n in 1..5 { track.whoosh(back(beat(n * 2), ms(150)), 300.0, 700.0, 3200.0, 0.0, 0.0, .Accent) }
+    track.whoosh(back(beat(36), ms(150)), 340.0, 3000.0, 600.0, 0.0, 0.0, .Accent)
+    // Each answer lands a step higher than the last.
+    let steps: [f64; 4] = [392.0, 493.88, 587.33, 783.99]
+    let taps: [u64; 4] = [beat(10), beat(13), beat(16), beat(19)]
+    for i in 0..4 {
+        track.tap(taps[i], 190.0, 0.5, 90.0, 0.5, 0.0, 0.62)
+        track.chime(taps[i] + ms(8), steps[i], 520.0, 0.3, 0.12, 0.34)
+    }
+    for i in 0..11 { track.key_press(TYPE_FROM + KEY_GAP * i, -0.2 + 0.04 * i.to_f32(), .Tactile) }
+    track.add_cinema_impact(bloodshot.secs(beat(20)).to_f64(), 1.0, -9.0)
+    for i in 0..4 { track.tap(beat(25) + ms(250 * i), 330.0 + 70.0 * i.to_f64(), 0.7, 70.0, 0.3, -0.3 + 0.2 * i.to_f32(), 0.42) }
+    // The counter ticks while the score climbs, slowing as it does.
+    for i in 0..15 { let u = i.to_f32() / 15.0; track.key_tick(beat(28) + ms(140) + ((1380.0 * u * u * (0.6 + 0.4 * u)).to_u64()) * 1_000_000, 0.0, 0.24) }
+    track.add_cinema_impact(bloodshot.secs(beat(32)).to_f64(), 1.35, -10.0)
+    track.cha_ching(beat(32), 0.6)
+    track.chime(beat(32) + ms(260), 1174.66, 700.0, 0.4, 0.2, 0.3)
+    bloodshot.write_wav_i16(path, track.master_clean(-15.5, -1.6))?
+}
+
+priv fn film(move r: Launch, wav: str) -> bloodshot.Scene<Launch> needs { std.sys.Fs } fails { bloodshot.Error } {
+    let seq = bloodshot.Seq.new()
+    let marks: [(u64, str); 9] = [(0, "Swipe"), (4, "People"), (8, "Kind"), (11, "Hero"), (14, "Place"), (17, "Name"), (20, "Plays"), (28, "Score"), (36, "End")]
+    let short: [(u64, str); 5] = [(0, "Title"), (2, "One"), (5, "Two"), (8, "Three"), (TEASER_END, "End")]
+    let length = beat(if r.cut > 0 { 16 } else { 42 })
+    if r.cut > 0 { for m in short { seq.seek(beat(m.0)); let _ = seq.beat(m.1) } } else { for m in marks { seq.seek(beat(m.0)); let _ = seq.beat(m.1) } }
+    seq.seek(length)
+    if r.cut > 0 { teaser_sound(r.cut, wav)? } else { soundtrack(wav)? }
+    let base = bloodshot.CanvasSpec { shutter_samples: bloodshot.SubSamples(8u8), ..bloodshot.CanvasSpec.hd1080p60() }
+    let spec = if r.wide { base } else { base.with_size_px(bloodshot.EvenPx(1080u32), bloodshot.EvenPx(1920u32)) }
+    let pictures: [str; 31] = [
+        "logo", "shade", "shadetop", "bezel", "coin", "glow-start", "glow-kind", "glow-hero", "glow-place", "to-x", "to-reddit", "to-telegram", "to-whatsapp"
+        "kind-jump", "kind-kart", "kind-doom", "kind-space", "kind-golf", "kind-skate", "hero-robot", "hero-dragon", "hero-fox", "hero-unicorn", "hero-panda", "hero-octopus"
+        "place-meadow", "place-snow", "place-city", "place-candy", "place-desert", "place-space"
+    ]
+    let images: Vec<bloodshot.ImageSpec> = []
+    for i in 0..31 { images.push(bloodshot.ImageSpec { slot: (i + 1).to_u32(), path: "$DIR/${pictures[i]}.png" }) }
+    bloodshot.Scene<Launch> {
+        title: "BlockTok", duration_ns: length, tl: seq.compile_timeline()?, spec, rig: move r, images: move images
+        audio: [bloodshot.AudioClip.single(wav)], cuts: if r.cut > 0 { [] } else { [beat(20)] }, whips: [bloodshot.Span { start_ns: 0, end_ns: length }]
+        fonts: [bloodshot.FontSpec { slot: DISPLAY, spec: "$DIR/exo-black-italic.ttf" }, bloodshot.FontSpec { slot: BOLD, spec: "$DIR/space-bold.ttf" }, bloodshot.FontSpec { slot: TEXT, spec: "$DIR/space-medium.ttf" }]
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { u => return cli.report(u) }
+        try {
+            params.apply_cli_overrides()?
+            let shape = params.choice(bloodshot.ChoiceParam { name: "shape", initial: "tall", choices: ["tall", "wide"], help: "Portrait, or landscape with the games on a phone" })?
+            let name = params.choice(bloodshot.ChoiceParam { name: "cut", initial: "film", choices: ["film", "strike", "powder", "slice"], help: "The launch film, or a short teaser for one game" })?
+            let cut: u64 = if name == "strike" { 1 } else if name == "powder" { 2 } else if name == "slice" { 3 } else { 0 }
+            let wide = shape == "wide" && cut == 0
+            match params.finish()? {
+                .Some(opts) => {
+                    for font in [(DISPLAY, "exo-black-italic"), (BOLD, "space-bold"), (TEXT, "space-medium")] {
+                        if !bloodshot.register_font_file("$DIR/${font.1}.ttf", font.0) { std.sys.Stdio.eprintln("Missing font ${font.1}. Run art/film/fonts.py first."); return 1u8 }
+                    }
+                    let .Some(display) = bloodshot.FaceTable.measure(DISPLAY) else { return 1u8 }
+                    let .Some(bold) = bloodshot.FaceTable.measure(BOLD) else { return 1u8 }
+                    let .Some(text) = bloodshot.FaceTable.measure(TEXT) else { return 1u8 }
+                    let strike = bloodshot.VideoSource.open("$DIR/strike.mp4")?
+                    defer strike.close()
+                    let powder = bloodshot.VideoSource.open("$DIR/powder.mp4")?
+                    defer powder.close()
+                    let slice = bloodshot.VideoSource.open("$DIR/slice.mp4")?
+                    defer slice.close()
+                    let hopper = bloodshot.VideoSource.open("$DIR/hopper.mp4")?
+                    defer hopper.close()
+                    let rally = bloodshot.VideoSource.open("$DIR/rally.mp4")?
+                    defer rally.close()
+                    let r = Launch { wide, cut, strike: strike.plate(), powder: powder.plate(), slice: slice.plate(), hopper: hopper.plate(), rally: rally.plate(), display: move display, bold: move bold, text: move text }
+                    bloodshot.run_scene_cli(film(move r, "$DIR/$name-$shape.wav")?, opts)
+                }
+                .None => 0u8
+            }
+        } catch {
+            e => { std.sys.Stdio.eprintln("BlockTok: ${e.detail}"); 1u8 }
+        }
+    }
+}

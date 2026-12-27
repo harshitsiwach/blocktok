@@ -125,13 +125,15 @@ export class FlatView implements View {
   private camera(world: World, dt: number) {
     const { doc, hero } = world, { fixed, scale, shift } = this.fit(doc), { bottom = 0 } = this.options.insets ?? {}
     if (this.options.edit) return
-    this.scale = scale
-    if (fixed) { this.x = doc.w / 2; this.y = doc.h / 2 - shift / scale; return }
-    const vw = this.w / scale, vh = this.h / scale, clampTo = (at: number, view: number, size: number, slack = 0) => size + slack <= view ? size / 2 + slack / 2 : Math.max(view / 2, Math.min(size + slack - view / 2, at))
+    if (fixed) { this.scale = scale; this.x = doc.w / 2; this.y = doc.h / 2 - shift / scale; return }
+    // Keep a boss and the hero in the same picture.
+    const boss = doc.loop || this.options.still ? null : world.boss, near = boss ? Math.max(17, Math.min(scale, this.w / (Math.abs(boss.x - hero.x) + boss.size + 5), this.h / (Math.abs(boss.y - hero.y) + boss.size + 5))) : scale
+    this.scale = this.settled ? this.scale + (near - this.scale) * (1 - Math.exp(-dt * 3.4)) : near
+    const vw = this.w / this.scale, vh = this.h / this.scale, clampTo = (at: number, view: number, size: number, slack = 0) => size + slack <= view ? size / 2 + slack / 2 : Math.max(view / 2, Math.min(size + slack - view / 2, at))
     const next = doc.control === 'aim' && hero.ready ? world.nearest(hero, 1e4, t => t.hp > 0 || t.touch === 'win') : null
     const lead = next ? Math.max(-vw * .34, Math.min(vw * .34, (next.x - hero.x) * .5)) : doc.loop || doc.control === 'dash' ? vw * .24 : doc.control === 'run' ? hero.dir * 1.6 : hero.vx * .22
-    const tx = doc.loop ? hero.x + lead : clampTo(hero.x + lead, vw, doc.w)
-    const ty = clampTo(hero.y + (doc.side ? -.6 : hero.vy * .22), vh, doc.h, doc.side ? bottom / scale * .8 : 0)
+    const tx = doc.loop ? hero.x + lead : clampTo(boss ? (hero.x + boss.x) / 2 : hero.x + lead, vw, doc.w)
+    const ty = clampTo(boss ? (hero.y + boss.y) / 2 : hero.y + (doc.side ? -.6 : hero.vy * .22), vh, doc.h, doc.side ? bottom / this.scale * .8 : 0)
     const k = this.settled ? 1 - Math.exp(-dt * (doc.loop ? 30 : 7)) : 1
     this.settled = true
     this.x += (tx - this.x) * k

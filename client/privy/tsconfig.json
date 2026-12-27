@@ -1,4 +1,4 @@
 {
   "extends": "../../tsconfig.json",
-  "include": ["index.tsx"]
+  "include": ["Session.tsx", "../src/sign-in.d.ts"]
 }

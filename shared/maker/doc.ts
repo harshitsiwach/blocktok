@@ -7,12 +7,12 @@ export const scenes = ['meadow', 'desert', 'snow', 'city', 'space', 'sea', 'cand
 export const weathers = ['none', 'rain', 'snow', 'leaves', 'embers', 'stars', 'bubbles', 'petals'] as const
 export const moods = ['none', 'happy', 'hype', 'chill', 'spooky', 'retro', 'epic', 'funky'] as const
 export const moves = ['still', 'patrol', 'lift', 'chase', 'flee', 'wander', 'hover', 'hop', 'bounce', 'circle', 'fall', 'left', 'right', 'up', 'down', 'march', 'pop', 'ball', 'race'] as const
-export const touches = ['none', 'collect', 'hurt', 'win', 'bounce', 'key', 'heal', 'shield', 'fast', 'gate', 'talk', 'portal', 'push', 'solid', 'carry'] as const
-export const powers = ['none', 'shoot', 'spread', 'slash', 'dash', 'bomb'] as const
+export const touches = ['none', 'collect', 'hurt', 'win', 'bounce', 'key', 'heal', 'shield', 'fast', 'gate', 'talk', 'portal', 'push', 'solid', 'carry', 'magnet', 'double', 'big'] as const
+export const powers = ['none', 'shoot', 'spread', 'slash', 'dash', 'bomb', 'blink', 'boomerang'] as const
 export const wins = ['reach', 'collect', 'defeat', 'score', 'survive', 'laps', 'endless'] as const
 export const origins = ['top', 'right', 'left', 'bottom', 'edges', 'anywhere'] as const
-export const whens = ['start', 'every', 'time', 'score', 'touch', 'zap', 'gone', 'hurt', 'press'] as const
-export const acts = ['score', 'life', 'say', 'spawn', 'clear', 'turn', 'open', 'flip', 'fast', 'freeze', 'shield', 'grow', 'shrink', 'dark', 'shake', 'home', 'win', 'lose'] as const
+export const whens = ['start', 'every', 'time', 'score', 'touch', 'zap', 'gone', 'hurt', 'press', 'combo', 'half'] as const
+export const acts = ['score', 'life', 'say', 'spawn', 'clear', 'turn', 'open', 'flip', 'fast', 'freeze', 'shield', 'grow', 'shrink', 'dark', 'shake', 'home', 'win', 'lose', 'gift', 'double', 'magnet'] as const
 
 export type Control = (typeof controls)[number]
 export type View = (typeof views)[number]
@@ -63,6 +63,8 @@ export interface Hero {
 export interface Wave { thing: number; from: Origin; every: number; after: number; ramp: boolean }
 export interface Then { do: Act; thing: number; n: number; text: string }
 export interface Rule { when: When; thing: number; n: number; then: Then[] }
+// Extra levels share the hero, characters, look and rules. Only the place changes.
+export interface Level { w: number; h: number; map: string; start: [number, number]; places: [number, number, number][]; scene: Scene }
 export interface Creation {
   v: 1
   title: string
@@ -84,11 +86,21 @@ export interface Creation {
   waves: Wave[]
   rules: Rule[]
   pixels: string[]
+  combo: boolean
+  more: Level[]
 }
+// Ground and block colours that suit each world.
+export const colours: Record<Scene, [ground: string, block: string]> = {
+  meadow: ['#5cc154', '#d98a4e'], desert: ['#e8b96a', '#b5673c'], snow: ['#d7ebf7', '#6f8fb3'], city: ['#4a5bff', '#ff4fd8'], space: ['#3b3f8f', '#36e4ff'], sea: ['#2f8fb5', '#ffb55c'],
+  candy: ['#ff9ccb', '#b46bff'], cave: ['#5a6388', '#8a6248'], lava: ['#4a2b3f', '#ff6b3d'], spooky: ['#54447c', '#86466a'], sky: ['#7cc46a', '#f08a5d'], court: ['#5fbf6a', '#c98a5a'],
+}
+export const dress = (look: Creation['look'], scene: Scene): Creation['look'] => scene === look.scene || look.style === 'lcd' ? { ...look, scene } : { ...look, scene, ground: colours[scene][0], block: colours[scene][1] }
+// Games made before levels and combos existed simply have neither.
+export const levelsOf = (doc: Creation): Creation[] => [doc, ...(doc.more ?? []).map(({ scene, ...level }) => ({ ...doc, ...level, look: dress(doc.look, scene), more: [] }))]
 
 export const LIMITS = {
   title: 32, about: 120, name: 14, say: 60, things: 16, places: 260, waves: 8, rules: 12, then: 3, pixels: 10,
-  minW: 8, maxW: 120, minH: 8, maxH: 48, cells: 2880, bytes: 60_000,
+  minW: 8, maxW: 120, minH: 8, maxH: 48, cells: 2880, bytes: 120_000, levels: 8,
 }
 export const CHUNK = 12
 export const PIX = 16
@@ -109,7 +121,7 @@ export const newThing = (values: Partial<Thing> = {}): Thing => ({
 export const newHero = (values: Partial<Hero> = {}): Hero => ({
   art: 'fox', size: 1, speed: 5, jump: 5, gravity: 5, jumps: 1, hold: false, lives: 3, power: 'none', shot: 'star', rate: 5, auto: false, ...values,
 })
-export const newThen = (act: Act): Then => ({ do: act, thing: 0, n: act === 'score' ? 10 : act === 'life' ? 1 : 3, text: '' })
+export const newThen = (act: Act): Then => ({ do: act, thing: 0, n: { score: 10, life: 1, gift: 10, double: 8, magnet: 8 }[act as string] ?? 3, text: '' })
 
 export class BadCreation extends Error {}
 
@@ -151,13 +163,22 @@ export function readCreation(value: unknown): Creation {
   const index = (n: unknown) => number(n, 0, Math.max(0, things.length - 1), 'Character')
 
   const h = object(raw.hero, 'Hero'), look = object(raw.look, 'Look'), goal = object(raw.goal, 'Goal')
-  const w = number(raw.w, LIMITS.minW, LIMITS.maxW, 'Width'), height = number(raw.h, LIMITS.minH, LIMITS.maxH, 'Height')
-  if (w * height > LIMITS.cells) bad(`Levels can have up to ${LIMITS.cells} squares.`)
   const loop = loops.includes(control) ? number(raw.loop, 0, 2, 'Repeat') as Creation['loop'] : 0
-  if (loop && w % CHUNK) bad(`Repeating levels must be a multiple of ${CHUNK} wide.`)
-  if (typeof raw.map !== 'string' || raw.map.length !== w * height || ![...raw.map].every(c => Object.hasOwn(tiles, c))) bad('The level map is damaged.')
-  const cell = (x: unknown, y: unknown): [number, number] => [number(x, 0, w - 1, 'Position'), number(y, 0, height - 1, 'Position')]
-  const start = list(raw.start, 2, 'start')
+  const place = (from: Raw) => {
+    const w = number(from.w, LIMITS.minW, LIMITS.maxW, 'Width'), h = number(from.h, LIMITS.minH, LIMITS.maxH, 'Height')
+    if (w * h > LIMITS.cells) bad(`Levels can have up to ${LIMITS.cells} squares.`)
+    if (loop && w % CHUNK) bad(`Repeating levels must be a multiple of ${CHUNK} wide.`)
+    if (typeof from.map !== 'string' || from.map.length !== w * h || ![...from.map].every(c => Object.hasOwn(tiles, c))) bad('The level map is damaged.')
+    const cell = (x: unknown, y: unknown): [number, number] => [number(x, 0, w - 1, 'Position'), number(y, 0, h - 1, 'Position')], start = list(from.start, 2, 'start')
+    return {
+      w, h, map: from.map as string, start: cell(start[0], start[1]), places: list(from.places, LIMITS.places, 'placed characters').map((item): [number, number, number] => {
+        const [n, x, y] = list(item, 3, 'position')
+        if (!things.length) bad('Unknown character.')
+        return [index(n), ...cell(x, y)]
+      }),
+    }
+  }
+  const first = place(raw)
   const win = one(goal.win, wins, 'goal')
 
   return {
@@ -170,12 +191,7 @@ export function readCreation(value: unknown): Creation {
       jumps: number(h.jumps, 0, 3, 'Jumps'), hold: flag(h.hold), lives: number(h.lives, 1, 9, 'Lives'), power: one(h.power, powers, 'power'), shot: art(h.shot), rate: number(h.rate, 1, 10, 'Rate'), auto: flag(h.auto),
     },
     goal: { win, n: number(goal.n, 0, 100_000, 'Goal'), time: number(goal.time, 0, 600, 'Time limit') },
-    loop, w, h: height, map: raw.map as string, start: cell(start[0], start[1]), things,
-    places: list(raw.places, LIMITS.places, 'placed characters').map((item): [number, number, number] => {
-      const [n, x, y] = list(item, 3, 'position')
-      if (!things.length) bad('Unknown character.')
-      return [index(n), ...cell(x, y)]
-    }),
+    loop, w: first.w, h: first.h, map: first.map, start: first.start, things, places: first.places,
     waves: list(raw.waves, LIMITS.waves, 'waves').map((item): Wave => {
       const wave = object(item, 'Wave')
       if (!things.length) bad('Unknown character.')
@@ -191,11 +207,17 @@ export function readCreation(value: unknown): Creation {
         }),
       }
     }),
-    pixels,
+    pixels, combo: flag(raw.combo),
+    more: list(raw.more ?? [], LIMITS.levels - 1, 'extra levels').map(item => { const level = object(item, 'Level'); return { ...place(level), scene: one(level.scene, scenes, 'scene') } }),
   }
 }
 
 export function problems(doc: Creation): string[] {
+  const [first, ...rest] = levelsOf(doc), found = missing(first)
+  for (const [i, level] of rest.entries()) for (const text of missing(level)) found.push(`Level ${i + 2}: ${text[0].toLowerCase()}${text.slice(1)}`)
+  return found
+}
+function missing(doc: Creation): string[] {
   const found: string[] = []
   const has = (test: (thing: Thing) => boolean) => doc.places.some(([i]) => test(doc.things[i])) || doc.waves.some(w => test(doc.things[w.thing]))
   const scripted = doc.rules.some(rule => rule.then.some(then => then.do === 'win' || then.do === 'spawn'))

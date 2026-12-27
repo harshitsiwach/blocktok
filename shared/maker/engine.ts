@@ -1,5 +1,6 @@
 import { randomSource } from '../flight.ts'
 import { CHUNK, type Creation, type Then, type Thing, type When } from './doc.ts'
+import { atan2, cos, hypot, sin } from './exact.ts'
 
 export const RATE = 60
 const DT = 1 / RATE
@@ -62,13 +63,13 @@ export interface HeroBody extends Body {
 }
 
 export type Happening = 'jump' | 'land' | 'collect' | 'hurt' | 'zap' | 'hit' | 'shoot' | 'foe' | 'win' | 'lose' | 'bounce' | 'break' | 'open' | 'key' | 'say' | 'gate' | 'lap'
-  | 'boom' | 'launch' | 'miss' | 'portal' | 'heal' | 'stomp' | 'pop' | 'step' | 'shield' | 'fast' | 'slash' | 'dash' | 'shake' | 'flip' | 'turn'
+  | 'boom' | 'launch' | 'miss' | 'portal' | 'heal' | 'stomp' | 'pop' | 'step' | 'shield' | 'fast' | 'slash' | 'dash' | 'shake' | 'flip' | 'turn' | 'gift'
 export interface Moment { kind: Happening; x: number; y: number; n: number; text: string }
 
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n))
 const toward = (value: number, goal: number, step: number) => value < goal ? Math.min(goal, value + step) : Math.max(goal, value - step)
-export const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
-const hop = (dx: number, dy: number) => Math.hypot(dx, dy) || 1
+export const wrapAngle = (a: number) => atan2(sin(a), cos(a))
+const hop = (dx: number, dy: number) => hypot(dx, dy) || 1
 
 export const topSpeed = (n: number) => 2.6 + n * .92
 export const pull = (n: number) => 12 + n * 6
@@ -103,6 +104,13 @@ export class World {
   flip = 1
   dark: boolean
   frozen = 0
+  // Percent of a full token round handed out by the creator's own rules.
+  gifts = 0
+  chain = 0
+  chained = 0
+  twice = 0
+  magnet = 0
+  giant = 0
   private ids = 0
   private spawnAt: [number, number]
   private laid = 0
@@ -119,11 +127,13 @@ export class World {
   private readonly routes = new Map<number, Float32Array>()
   private pressed = false
 
-  constructor(doc: Creation, seed: number) {
+  constructor(doc: Creation, seed: number, carry?: { score: number; lives: number; gifts: number }) {
     this.doc = doc
     this.rand = randomSource(seed)
     this.cells = [...doc.map]
-    this.lives = doc.hero.lives
+    this.lives = carry && doc.control !== 'aim' ? carry.lives : doc.hero.lives
+    this.score = carry?.score ?? 0
+    this.gifts = carry?.gifts ?? 0
     this.dark = doc.look.dark
     this.bricks = doc.things.some(t => t.move === 'ball')
     this.paved = !doc.side && doc.map.includes('-')
@@ -145,7 +155,7 @@ export class World {
     }
     if (doc.control === 'drive') {
       const ahead = this.gates.length > 1 ? this.downhill(this.route(1), this.hero, 5) : null
-      this.hero.angle = ahead ? Math.atan2(ahead[1] - this.hero.y, ahead[0] - this.hero.x) : 0
+      this.hero.angle = ahead ? atan2(ahead[1] - this.hero.y, ahead[0] - this.hero.x) : 0
     }
     this.fire('start')
   }
@@ -178,7 +188,7 @@ export class World {
     b.dir = this.hero.x < b.x ? -1 : 1
     if (t.move === 'pop' && placed) { b.hidden = true; b.wait = 20 + this.rand() * 90 }
     if (t.move === 'ball') this.serve(b)
-    if (t.move === 'bounce') { const a = (this.rand() * 4 | 0) * Math.PI / 2 + .8; b.vx = Math.cos(a) * this.pace(t); b.vy = Math.sin(a) * this.pace(t) }
+    if (t.move === 'bounce') { const a = (this.rand() * 4 | 0) * Math.PI / 2 + .8; b.vx = cos(a) * this.pace(t); b.vy = sin(a) * this.pace(t) }
     this.actors.push(b)
     return b
   }
@@ -187,13 +197,26 @@ export class World {
   private serve(b: Body) {
     const a = -Math.PI / 2 + (this.rand() - .5) * 1.1, v = 4 + this.doc.things[b.kind].speed * .9
     b.wait = 45
-    b.vx = Math.cos(a) * v
-    b.vy = Math.sin(a) * v
+    b.vx = cos(a) * v
+    b.vy = sin(a) * v
   }
 
   say(kind: Happening, x = this.hero.x, y = this.hero.y, n = 0, text = '') { this.moments.push({ kind, x, y, n, text }) }
   private fire(when: When, thing = -1) { this.fired.push({ when, thing }) }
+  // Scoring again and again without a pause is worth more each time.
+  get times() { return (this.doc.combo ? 1 + Math.min(4, Math.floor(this.chain / 4)) : 1) * (this.twice ? 2 : 1) }
+  get boss(): { name: string; hp: number; max: number; x: number; y: number; size: number } | null {
+    let top: Body | null = null
+    for (const a of this.actors) if (!a.dead && !a.hidden && (this.thing(a)?.hp ?? 0) >= 10 && hypot(a.x - this.hero.x, a.y - this.hero.y) < 16 && (!top || this.thing(a)!.hp > this.thing(top)!.hp)) top = a
+    return top && { name: this.thing(top)!.name, hp: Math.max(0, top.hp), max: this.thing(top)!.hp, x: top.x, y: top.y, size: top.size }
+  }
   add(points: number, x: number, y: number, kind: Happening = 'collect') {
+    if (points > 0) {
+      points *= this.times
+      this.chain++
+      this.chained = 132
+      this.fire('combo')
+    }
     this.score = Math.max(0, this.score + points)
     this.say(kind, x, y, points)
   }
@@ -379,6 +402,13 @@ export class World {
     this.solids = this.actors.filter(a => { const t = this.thing(a); return t && (t.touch === 'solid' || t.touch === 'push') && !a.hidden })
     for (const key of ['inv', 'fast', 'dash', 'slash', 'reload', 'wait'] as const) if (h[key] > 0) h[key]--
     if (this.frozen > 0) this.frozen--
+    if (this.twice > 0) this.twice--
+    if (this.chained > 0 && --this.chained === 0) this.chain = 0
+    if (this.magnet > 0) {
+      this.magnet--
+      for (const a of this.actors) if (this.thing(a)?.touch === 'collect' && !a.hidden) { const dx = h.x - a.x, dy = h.y - a.y, d = hop(dx, dy); if (d < 5.5) { a.x += dx / d * Math.min(d, .19); a.y += dy / d * Math.min(d, .19) } }
+    }
+    if (this.giant > 0 && --this.giant === 0) this.swell(1 / 1.6)
     h.age++
     const pressing = input.jump || input.power || input.taps.length > 0
     if (pressing && !this.pressed) this.fire('press')
@@ -477,7 +507,7 @@ export class World {
         if (fresh) { h.vy = -Math.sqrt(2 * g * .9 * leap(hero.jump) * .62); this.say('jump', h.x, h.y) }
       }
       h.vy = clamp(h.vy, -13, 15)
-      h.angle = Math.atan2(h.vy, h.vx * 1.4)
+      h.angle = atan2(h.vy, h.vx * 1.4)
       if (h.inv > 0) { h.x += h.vx * DT; h.y += h.vy * DT }
       else {
         const hit = this.move(h, h.vx * DT, h.vy * DT)
@@ -486,17 +516,17 @@ export class World {
       if (h.y < .5) { h.y = .5; h.vy = Math.max(0, h.vy) }
     } else if (control === 'walk') {
       let { x, y } = input
-      const size = Math.hypot(x, y)
+      const size = hypot(x, y)
       if (size > 1) { x /= size; y /= size }
       if (view === 'eyes') {
         h.angle = wrapAngle(h.angle + input.turn)
-        const c = Math.cos(h.angle), s = Math.sin(h.angle)
+        const c = cos(h.angle), s = sin(h.angle)
         ;[x, y] = [-y * c - x * s, -y * s + x * c]
-      } else if (size > .15) h.angle = Math.atan2(y, x)
+      } else if (size > .15) h.angle = atan2(y, x)
       if (Math.abs(x) > .1) h.dir = x > 0 ? 1 : -1
       const grip = this.under(h) === 'i' ? 5 : 60
       const boost = h.dash > 0 ? 2.7 : this.tile(Math.floor(h.x), Math.floor(h.y)) === 'o' ? 1.9 : 1
-      if (h.dash > 0 && size < .15) { x = Math.cos(h.angle); y = Math.sin(h.angle) }
+      if (h.dash > 0 && size < .15) { x = cos(h.angle); y = sin(h.angle) }
       h.vx = toward(h.vx, x * top * boost, grip * boost * DT)
       h.vy = toward(h.vy, y * top * boost, grip * boost * DT)
       const hit = this.move(h, h.vx * DT, 0), down = this.move(h, 0, h.vy * DT)
@@ -544,7 +574,7 @@ export class World {
     if (Math.max(Math.abs(input.x), Math.abs(input.y)) < .4) return
     const across = Math.abs(input.x) > Math.abs(input.y)
     const dx = across ? Math.sign(input.x) : 0, dy = across ? 0 : Math.sign(input.y)
-    h.angle = Math.atan2(dy, dx)
+    h.angle = atan2(dy, dx)
     if (dx) h.dir = dx > 0 ? 1 : -1
     let tx = h.x + dx, ty = h.y + dy
     const cx = Math.floor(tx), cy = Math.floor(ty)
@@ -571,10 +601,10 @@ export class World {
     const speed = h.state = toward(h.state, goal, (h.state > goal ? 14 : 9) * DT), v = speed
     h.angle = wrapAngle(h.angle + clamp(input.x, -1, 1) * (1.5 + hero.jump * .26) * clamp(speed / (top * .4), -1, 1) * DT + (this.doc.view === 'eyes' ? input.turn * .4 : 0))
     const grip = c === 'i' ? .02 : .035 + hero.gravity * .018
-    h.vx += (Math.cos(h.angle) * v - h.vx) * grip
-    h.vy += (Math.sin(h.angle) * v - h.vy) * grip
-    h.drift = Math.abs(wrapAngle(Math.atan2(h.vy, h.vx) - h.angle)) > .3 && Math.abs(speed) > top * .4
-    h.dir = Math.cos(h.angle) >= 0 ? 1 : -1
+    h.vx += (cos(h.angle) * v - h.vx) * grip
+    h.vy += (sin(h.angle) * v - h.vy) * grip
+    h.drift = Math.abs(wrapAngle(atan2(h.vy, h.vx) - h.angle)) > .3 && Math.abs(speed) > top * .4
+    h.dir = cos(h.angle) >= 0 ? 1 : -1
     const hit = this.move(h, h.vx * DT, 0), down = this.move(h, 0, h.vy * DT)
     if (hit.x) h.vx *= -.35
     if (down.y) h.vy *= -.35
@@ -586,7 +616,7 @@ export class World {
     const h = this.hero, { hero, side } = this.doc
     if (h.ready) {
       if (!input.launch) return
-      const [lx, ly] = input.launch, power = Math.min(1, Math.hypot(lx, ly))
+      const [lx, ly] = input.launch, power = Math.min(1, hypot(lx, ly))
       if (power < .08) return
       const v = 5 + hero.jump * 1.9
       h.vx = lx / hop(lx, ly) * power * v
@@ -620,7 +650,7 @@ export class World {
       else if (side) h.vy = 0
     }
     h.angle += h.vx * DT * 1.6
-    h.wait = Math.hypot(h.vx, h.vy) < .35 ? h.wait + 2 : 0
+    h.wait = hypot(h.vx, h.vy) < .35 ? h.wait + 2 : 0
     if (h.wait > 36) {
       h.ready = true
       h.vx = h.vy = 0
@@ -634,10 +664,19 @@ export class World {
     for (const a of this.actors) {
       const t = this.thing(a)
       if (!t || a.dead || a.hidden || !test(t)) continue
-      const d = Math.hypot(a.x - from.x, a.y - from.y)
+      const d = hypot(a.x - from.x, a.y - from.y)
       if (d < reach) { best = a; reach = d }
     }
     return best
+  }
+
+  private swell(by: number) {
+    const h = this.hero
+    h.y += h.hh
+    h.size *= by
+    this.shape()
+    h.y -= h.hh + .01
+    this.say('turn')
   }
 
   private act(input: Input) {
@@ -646,15 +685,18 @@ export class World {
     let angle = control === 'run' ? h.dir > 0 ? 0 : Math.PI : control === 'dash' || control === 'fly' ? 0 : h.angle
     if (view !== 'eyes' && control !== 'drive' && control !== 'slide' && control !== 'fly') {
       const target = this.nearest(h, hero.power === 'slash' ? 2.6 : 9, t => t.hp > 0)
-      if (target && (hero.auto || control === 'walk' || control === 'step')) angle = Math.atan2(target.y - h.y, target.x - h.x)
+      const at = target && atan2(target.y - h.y, target.x - h.x)
+      if (at !== null && at !== undefined && (hero.auto || control === 'walk' || control === 'step')) angle = at
+      // In side views a throw leans towards whatever is roughly ahead, so flying enemies are not out of reach.
+      else if (at !== null && at !== undefined && control === 'run' && ['shoot', 'spread', 'boomerang'].includes(hero.power) && Math.abs(wrapAngle(at - angle)) < 1.15) angle = at
       else if (hero.auto && hero.power !== 'dash') return
     }
     h.reload = Math.round(RATE / (1.2 + hero.rate * .85))
     if (hero.power === 'shoot' || hero.power === 'spread') {
       for (const turn of hero.power === 'spread' ? [-.24, 0, .24] : [0]) {
-        const s = this.body(SHOT, hero.shot, .55, h.x + Math.cos(angle) * h.size * .5, h.y + Math.sin(angle) * h.size * .5)
-        s.vx = Math.cos(angle + turn) * 17 + (control === 'dash' || control === 'fly' ? h.vx : 0)
-        s.vy = Math.sin(angle + turn) * 17
+        const s = this.body(SHOT, hero.shot, .55, h.x + cos(angle) * h.size * .5, h.y + sin(angle) * h.size * .5)
+        s.vx = cos(angle + turn) * 17 + (control === 'dash' || control === 'fly' ? h.vx : 0)
+        s.vy = sin(angle + turn) * 17
         s.angle = angle + turn
         this.shots.push(s)
       }
@@ -664,9 +706,28 @@ export class World {
       this.say('slash', h.x, h.y, angle)
       for (const a of this.actors) if ((this.thing(a)?.hp ?? 0) > 0 && !a.hidden) {
         const dx = a.x - h.x, dy = a.y - h.y
-        if (Math.hypot(dx, dy) < 1.7 + a.hw && Math.abs(wrapAngle(Math.atan2(dy, dx) - angle)) < 1.5) this.damage(a, 1)
+        if (hypot(dx, dy) < 1.7 + a.hw && Math.abs(wrapAngle(atan2(dy, dx) - angle)) < 1.5) this.damage(a, 1)
       }
-      for (let r = .6; r < 1.7; r += .5) this.smash(Math.floor(h.x + Math.cos(angle) * r), Math.floor(h.y + Math.sin(angle) * r))
+      for (let r = .6; r < 1.7; r += .5) this.smash(Math.floor(h.x + cos(angle) * r), Math.floor(h.y + sin(angle) * r))
+    } else if (hero.power === 'boomerang') {
+      const s = this.body(SHOT, hero.shot, .7, h.x + cos(angle) * h.size * .5, h.y + sin(angle) * h.size * .5)
+      s.vx = cos(angle) * 13 + (control === 'dash' || control === 'fly' ? h.vx : 0)
+      s.vy = sin(angle) * 13
+      s.state = 1
+      this.shots.push(s)
+      h.reload = Math.max(h.reload, 26)
+      this.say('shoot', h.x, h.y)
+    } else if (hero.power === 'blink') {
+      // Goes as far as there is room, never into a wall.
+      const flat = control === 'run', dx = cos(angle), dy = flat ? 0 : sin(angle)
+      let far = 0
+      for (let d = .4; d <= 3.6; d += .2) if (!this.solid(Math.floor(h.x + dx * d), Math.floor(h.y + dy * d)) && !this.solid(Math.floor(h.x + dx * (d + h.hw)), Math.floor(h.y + (flat ? h.hh * .7 : dy * (d + h.hh))))) far = d; else break
+      this.say('portal', h.x, h.y)
+      h.x += dx * far
+      h.y += dy * far
+      h.inv = Math.max(h.inv, 20)
+      h.reload = Math.max(h.reload, 34)
+      this.say('portal', h.x, h.y)
     } else if (hero.power === 'dash') {
       h.dash = 12
       h.inv = Math.max(h.inv, 18)
@@ -684,6 +745,8 @@ export class World {
   damage(a: Body, n: number) {
     const t = this.thing(a)
     if (!t || a.dead) return
+    const half = t.hp / 2
+    if (a.hp > half && a.hp - n <= half && t.hp > 3) this.fire('half', a.kind)
     a.hp -= n
     a.hit = 9
     if (a.hp > 0) return this.say('hit', a.x, a.y)
@@ -704,15 +767,15 @@ export class World {
 
   blast(x: number, y: number, r: number) {
     this.say('boom', x, y, r)
-    for (let cy = Math.floor(y - r); cy <= y + r; cy++) for (let cx = Math.floor(x - r); cx <= x + r; cx++) if (Math.hypot(cx + .5 - x, cy + .5 - y) < r) this.smash(cx, cy)
-    for (const a of this.actors) if ((this.thing(a)?.hp ?? 0) > 0 && !a.hidden && Math.hypot(a.x - x, a.y - y) < r + a.hw) this.damage(a, 3)
-    if (Math.hypot(this.hero.x - x, this.hero.y - y) < r * .7) this.hurt()
+    for (let cy = Math.floor(y - r); cy <= y + r; cy++) for (let cx = Math.floor(x - r); cx <= x + r; cx++) if (hypot(cx + .5 - x, cy + .5 - y) < r) this.smash(cx, cy)
+    for (const a of this.actors) if ((this.thing(a)?.hp ?? 0) > 0 && !a.hidden && hypot(a.x - x, a.y - y) < r + a.hw) this.damage(a, 3)
+    if (hypot(this.hero.x - x, this.hero.y - y) < r * .7) this.hurt()
   }
 
   private tap(x: number, y: number) {
     let best: Body | null = null, reach = 9
     for (const a of this.actors) {
-      const d = Math.hypot(a.x - x, a.y - y)
+      const d = hypot(a.x - x, a.y - y)
       if (!a.dead && !a.hidden && d < a.size * .55 + .35 && d < reach) { best = a; reach = d }
     }
     if (!best) return this.say('miss', x, y)
@@ -743,8 +806,8 @@ export class World {
         if (control === 'walk' || control === 'drive') {
           for (let n = 0; n < 14; n++) {
             const a = this.rand() * Math.PI * 2, r = 8 + this.rand() * 4
-            x = clamp(h.x + Math.cos(a) * r, 1, w - 1); y = clamp(h.y + Math.sin(a) * r, 1, height - 1)
-            if (!this.solid(Math.floor(x), Math.floor(y)) && Math.hypot(x - h.x, y - h.y) > 4) return void this.arrive(wave.thing, x, y)
+            x = clamp(h.x + cos(a) * r, 1, w - 1); y = clamp(h.y + sin(a) * r, 1, height - 1)
+            if (!this.solid(Math.floor(x), Math.floor(y)) && hypot(x - h.x, y - h.y) > 4) return void this.arrive(wave.thing, x, y)
           }
           return
         }
@@ -753,7 +816,7 @@ export class World {
       if (from === 'anywhere') {
         for (let n = 0; n < 20; n++) {
           x = Math.floor(this.rand() * w) + .5; y = Math.floor(this.rand() * height) + .5
-          if (!this.solid(Math.floor(x), Math.floor(y)) && (h.hidden || Math.hypot(x - h.x, y - h.y) > 3)) return void this.arrive(wave.thing, x, y)
+          if (!this.solid(Math.floor(x), Math.floor(y)) && (h.hidden || hypot(x - h.x, y - h.y) > 3)) return void this.arrive(wave.thing, x, y)
         }
         return
       }
@@ -869,8 +932,8 @@ export class World {
     }
     if (t.move === 'hover' || t.move === 'circle') {
       const a = b.age * DT * (.6 + t.speed * .25), px = b.x, py = b.y
-      b.x = b.home[0] + (t.move === 'circle' ? Math.cos(a) * 2 : 0)
-      b.y = b.home[1] + Math.sin(t.move === 'circle' ? a : a * 1.7) * (t.move === 'circle' ? 2 : .9)
+      b.x = b.home[0] + (t.move === 'circle' ? cos(a) * 2 : 0)
+      b.y = b.home[1] + sin(t.move === 'circle' ? a : a * 1.7) * (t.move === 'circle' ? 2 : .9)
       b.vx = (b.x - px) / DT
       b.vy = (b.y - py) / DT
       return this.gun(b, t)
@@ -912,21 +975,21 @@ export class World {
       }
     } else if (t.move === 'wander') {
       if (--b.wait <= 0) { b.wait = 35 + this.rand() * 80; b.angle = this.rand() * Math.PI * 2; if (this.rand() < .2) b.angle = NaN }
-      if (!Number.isNaN(b.angle)) { vx = Math.cos(b.angle) * v * .8; if (!falls) vy = Math.sin(b.angle) * v * .8; else vx = Math.sign(vx) * v * .7 }
+      if (!Number.isNaN(b.angle)) { vx = cos(b.angle) * v * .8; if (!falls) vy = sin(b.angle) * v * .8; else vx = Math.sign(vx) * v * .7 }
     } else if (t.move === 'hop') {
       if (falls) {
         vx = b.ground ? 0 : b.vx
         if (b.ground && --b.wait <= 0) { b.wait = 34 + this.rand() * 46; vy = -(8 + t.speed * .55); vx = Math.sign(dx) * v }
-      } else if (--b.wait <= 0) { b.wait = 46; b.angle = Math.atan2(dy, dx) }
-      if (!falls && b.wait > 22) { vx = Math.cos(b.angle) * v * 1.9; vy = Math.sin(b.angle) * v * 1.9 }
+      } else if (--b.wait <= 0) { b.wait = 46; b.angle = atan2(dy, dx) }
+      if (!falls && b.wait > 22) { vx = cos(b.angle) * v * 1.9; vy = sin(b.angle) * v * 1.9 }
     } else if (t.move === 'race' && this.gates.length) {
       const goal = this.gates[b.state % this.gates.length]
       const [tx, ty] = this.downhill(this.route(b.state % this.gates.length), b, 3), r = hop(tx - b.x, ty - b.y)
       const top = topSpeed(this.doc.hero.speed) * (.72 + t.speed * .06), side2 = (b.id % 3 - 1) * .35
       vx = b.vx + ((tx - b.x) / r * top - (ty - b.y) / r * side2 * top - b.vx) * .07
       vy = b.vy + ((ty - b.y) / r * top + (tx - b.x) / r * side2 * top - b.vy) * .07
-      b.angle = Math.atan2(vy, vx)
-      if (Math.hypot(goal.x - b.x, goal.y - b.y) < 1.7) {
+      b.angle = atan2(vy, vx)
+      if (hypot(goal.x - b.x, goal.y - b.y) < 1.7) {
         if (b.state && b.state % this.gates.length === 0 && this.doc.goal.win === 'laps' && b.state / this.gates.length >= this.doc.goal.n) this.finish('lose', `${t.name} won the race`)
         b.state++
       }
@@ -952,12 +1015,12 @@ export class World {
   private gun(b: Body, t: Thing) {
     if (!t.shoots || this.hero.hidden) return
     const every = [0, 190, 135, 95, 62, 36][t.shoots], dx = this.hero.x - b.x, dy = this.hero.y - b.y
-    if ((b.age + b.id * 37) % every || Math.hypot(dx, dy) > 15) return
+    if ((b.age + b.id * 37) % every || hypot(dx, dy) > 15) return
     if (t.move === 'march' && this.rand() < .7) return
-    const down = this.doc.control === 'slide' && t.move !== 'chase', a = down ? Math.PI / 2 : Math.atan2(dy, dx)
+    const down = this.doc.control === 'slide' && t.move !== 'chase', a = down ? Math.PI / 2 : atan2(dy, dx)
     const s = this.body(FOESHOT, 'spark', .42, b.x, b.y)
-    s.vx = Math.cos(a) * (4.6 + t.speed * .32)
-    s.vy = Math.sin(a) * (4.6 + t.speed * .32)
+    s.vx = cos(a) * (4.6 + t.speed * .32)
+    s.vy = sin(a) * (4.6 + t.speed * .32)
     s.angle = a
     this.shots.push(s)
     this.say('foe', b.x, b.y)
@@ -985,9 +1048,9 @@ export class World {
       break
     }
     if (!h.hidden && b.vy > 0 && this.over2(b, h)) {
-      const v = Math.hypot(b.vx, b.vy) * 1.012, a = -Math.PI / 2 + clamp((b.x - h.x) / (h.hw + b.hw), -1, 1) * 1.05
-      b.vx = Math.cos(a) * Math.min(v, 17)
-      b.vy = Math.sin(a) * Math.min(v, 17)
+      const v = hypot(b.vx, b.vy) * 1.012, a = -Math.PI / 2 + clamp((b.x - h.x) / (h.hw + b.hw), -1, 1) * 1.05
+      b.vx = cos(a) * Math.min(v, 17)
+      b.vy = sin(a) * Math.min(v, 17)
       b.y = h.y - h.hh - b.hh
       this.say('bounce', b.x, b.y, 1)
     }
@@ -1011,6 +1074,15 @@ export class World {
       s.x += s.vx * DT
       s.y += s.vy * DT
       const cx = Math.floor(s.x), cy = Math.floor(s.y)
+      if (s.state === 1) {
+        const dx = h.x - s.x, dy = h.y - s.y, d = hop(dx, dy), back = s.age > 24
+        s.angle += .5
+        if (back) { s.vx += (dx / d * 15 - s.vx) * .14; s.vy += (dy / d * 15 - s.vy) * .14 }
+        if ((back && d < .8) || s.age > 190) s.dead = true
+        if (!back && this.solid(cx, cy)) { s.age = 25; this.smash(cx, cy) }
+        for (const a of this.actors) if ((this.thing(a)?.hp ?? 0) > 0 && !a.dead && !a.hidden && !a.hit && Math.abs(s.x - a.x) < a.size * .48 + .3 && Math.abs(s.y - a.y) < a.size * .48 + .3) this.damage(a, 1)
+        continue
+      }
       if (s.age > 95 || (this.solid(cx, cy) && !(this.doc.side && cy < 0))) {
         s.dead = true
         if (s.kind === SHOT) this.smash(cx, cy)
@@ -1045,8 +1117,8 @@ export class World {
       const fresh = !a.near
       a.near = true
       if (fresh) this.fire('touch', a.kind)
-      if (this.doc.control === 'aim' && t.hp > 0) { if (fresh && !h.ready) { this.damage(a, 1 + Math.floor(Math.hypot(h.vx, h.vy) / 5)); if (!a.dead) { h.vx *= -.4; h.vy *= -.4 } } }
-      else if (t.touch === 'hurt') { if (h.dash > 0 && t.hp > 0) this.damage(a, 2); else this.hurt() }
+      if (this.doc.control === 'aim' && t.hp > 0) { if (fresh && !h.ready) { this.damage(a, 1 + Math.floor(hypot(h.vx, h.vy) / 5)); if (!a.dead) { h.vx *= -.4; h.vy *= -.4 } } }
+      else if (t.touch === 'hurt') { if (this.giant) { if (t.hp > 0) this.damage(a, 99); else { this.say('zap', a.x, a.y); this.retire(a) } } else if (h.dash > 0 && t.hp > 0) this.damage(a, 2); else this.hurt() }
       else if (fresh || t.touch === 'win') this.effect(a, t)
     }
   }
@@ -1063,6 +1135,9 @@ export class World {
       case 'heal': this.lives = Math.min(9, this.lives + 1); this.say('heal', a.x, a.y); this.retire(a); break
       case 'shield': h.shield++; this.say('shield', a.x, a.y, 1); this.retire(a); break
       case 'fast': h.fast = 300; this.say('fast', a.x, a.y); this.retire(a); break
+      case 'magnet': this.magnet = 540; this.add(t.points, a.x, a.y, 'fast'); this.retire(a); break
+      case 'double': this.add(t.points, a.x, a.y, 'fast'); this.twice = 540; this.retire(a); break
+      case 'big': if (!this.giant) this.swell(1.6); this.giant = 420; h.inv = Math.max(h.inv, 30); this.add(t.points, a.x, a.y, 'fast'); this.retire(a); break
       case 'win': {
         const { win, n } = this.doc.goal
         const missing = win === 'collect' ? (n || this.wanted) - this.collected : win === 'defeat' ? n ? n - this.defeated : this.enemies() : win === 'score' ? n - this.total : 0
@@ -1128,7 +1203,8 @@ export class World {
       else if (rule.when === 'time') go = !this.spent.has(i) && this.seconds >= rule.n
       else if (rule.when === 'score') go = !this.spent.has(i) && this.total >= rule.n
       else if (rule.when === 'gone') go = !this.spent.has(i) && this.tick > 2 && !this.actors.some(a => a.kind === rule.thing && !a.dead)
-      else go = this.fired.some(f => f.when === rule.when && ((rule.when !== 'touch' && rule.when !== 'zap') || f.thing === rule.thing))
+      else if (rule.when === 'combo') go = this.chain > 0 && this.chain % Math.max(2, Math.round(rule.n)) === 0 && this.fired.some(f => f.when === 'combo')
+      else go = this.fired.some(f => f.when === rule.when && (!['touch', 'zap', 'half'].includes(rule.when) || f.thing === rule.thing))
       if (!go) return
       this.spent.add(i)
       for (const then of rule.then) this.perform(then)
@@ -1146,7 +1222,7 @@ export class World {
           if (!this.doc.things[thing] || this.actors.length > 130) return
           for (let tries = 0; tries < 20; tries++) {
             const x = this.doc.side || this.doc.loop ? h.x + (this.rand() - .3) * 12 : this.rand() * this.doc.w, y = this.doc.side ? h.y - 2 - this.rand() * 3 : this.rand() * this.doc.h
-            if (!this.solid(Math.floor(x), Math.floor(y)) && Math.hypot(x - h.x, y - h.y) > 2.2) { this.arrive(thing, x, y); this.say('pop', x, y); break }
+            if (!this.solid(Math.floor(x), Math.floor(y)) && hypot(x - h.x, y - h.y) > 2.2) { this.arrive(thing, x, y); this.say('pop', x, y); break }
           }
         }
         break
@@ -1185,6 +1261,9 @@ export class World {
       case 'home': this.goHome(); this.say('portal'); break
       case 'win': this.finish('win', 'You did it'); break
       case 'lose': this.finish('lose', 'Better luck next time'); break
+      case 'gift': this.gifts = clamp(this.gifts + n, 0, 100); this.say('key', h.x, h.y); this.say('gift', h.x, h.y - 1, n); break
+      case 'double': this.twice = clamp(n, 0, 60) * RATE; this.say('fast'); break
+      case 'magnet': this.magnet = clamp(n, 0, 60) * RATE; this.say('fast'); break
     }
   }
 

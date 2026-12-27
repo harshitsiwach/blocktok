@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Brush, Check, ChevronRight, Copy, Eraser, FlipHorizontal2, PaintBucket, Plus, Trash2, Undo2 } from 'lucide-react'
+import { ArrowLeft, Brush, Check, ChevronRight, Copy, Eraser, FlipHorizontal2, ImagePlus, PaintBucket, Plus, Trash2, Undo2 } from 'lucide-react'
 import { acts, canSeeThroughEyes, controls, inkKey, inkOf, inks, LIMITS, loops, moods, moves, newThen, newThing, origins, PIX, powers, scenes, styles, touches, views, weathers, whens, wins, type Creation, type Hero, type Rule, type Then, type Thing } from '../../../shared/maker/doc.ts'
 import { colours } from '../../../shared/maker/starters.ts'
 import { stickerGroups, type StickerGroup } from '../../../shared/maker/stickers.ts'
 import { mix } from './art.ts'
 import { dropThing, tidy } from './drafts.ts'
 import { backdrop } from './paint.ts'
+import { drawingFrom } from './picture.ts'
+import { problemText } from './api.ts'
 import { Sound } from './sound.ts'
 import { Swatch } from './Stage.tsx'
 import { actWords, controlWords, moodWords, moveWords, originWords, powerWords, sceneWords, styleWords, touchWords, viewWords, weatherWords, whenWords, winWords } from './words.ts'
@@ -40,7 +42,7 @@ const Num = ({ value, change, min = 0, max = 100_000, label }: { value: number; 
 // Pictures: a searchable sticker library and a small pixel editor.
 export function PicturePicker({ doc, value, change, choose }: { doc: Creation; value: string; change: Change; choose: (art: string, doc?: Creation) => void }) {
   const [group, show] = useState<StickerGroup | 'Yours'>(() => /^p\d$/.test(value) ? 'Yours' : (Object.keys(stickerGroups) as StickerGroup[]).find(g => Object.hasOwn(stickerGroups[g], value)) ?? 'Heroes')
-  const [find, search] = useState(''), [drawing, draw] = useState<number | null>(null)
+  const [find, search] = useState(''), [drawing, draw] = useState<number | null>(null), [problem, warn] = useState(''), file = useRef<HTMLInputElement>(null), room = doc.pixels.length < LIMITS.pixels
   const list = find ? Object.values(stickerGroups).flatMap(g => Object.keys(g)).filter(id => id.includes(find.toLowerCase())) : group === 'Yours' ? [] : Object.keys(stickerGroups[group])
   if (drawing !== null) return <PixelEditor data={doc.pixels[drawing]} done={data => {
     if (data) change({ ...doc, pixels: doc.pixels.map((p, i) => i === drawing ? data : p) })
@@ -51,13 +53,22 @@ export function PicturePicker({ doc, value, change, choose }: { doc: Creation; v
     choose(`p${pixels.length - 1}`, { ...doc, pixels })
     draw(pixels.length - 1)
   }
+  // A photo or logo becomes a drawing in the maker's own style, so it fits every art style and stays plain data.
+  async function bring(picked?: File) {
+    if (!picked) return
+    warn('')
+    try { const pixels = [...doc.pixels, await drawingFrom(picked)]; choose(`p${pixels.length - 1}`, { ...doc, pixels }); show('Yours') } catch (e) { warn(problemText(e)) }
+  }
   return <div className="mk-pictures">
-    <input type="search" placeholder="Search pictures" aria-label="Search pictures" value={find} onChange={e => search(e.target.value)}/>
+    <div className="mk-find"><input type="search" placeholder="Search pictures" aria-label="Search pictures" value={find} onChange={e => search(e.target.value)}/>
+      <button disabled={!room} title={room ? undefined : 'A game can hold ten drawings'} onClick={() => file.current!.click()}><ImagePlus/>Your picture</button>
+      <input ref={file} type="file" accept="image/*" hidden aria-label="Picture file" onChange={e => { void bring(e.target.files?.[0]); e.target.value = '' }}/></div>
+    {problem && <p role="alert">{problem}</p>}
     {!find && <div className="mk-tabs" role="group" aria-label="Picture groups">{(['Yours', ...Object.keys(stickerGroups)] as (StickerGroup | 'Yours')[]).map(g => <button key={g} aria-pressed={g === group} onClick={() => show(g)}>{g === 'Yours' ? 'Draw' : g}</button>)}</div>}
     <div className="mk-grid">
       {group === 'Yours' && !find && <>
         {doc.pixels.map((_, i) => <button key={i} aria-label={`Drawing ${i + 1}`} aria-pressed={value === `p${i}`} onClick={() => choose(`p${i}`)}><Swatch doc={doc} art={`p${i}`} size={44}/></button>)}
-        {doc.pixels.length < LIMITS.pixels && <button className="new" onClick={blank}><Brush/>Draw new</button>}
+        {room && <button className="new" onClick={blank}><Brush/>Draw new</button>}
         {/^p\d$/.test(value) && <button className="new" onClick={() => draw(Number(value[1]))}><Brush/>Edit</button>}
       </>}
       {list.map(id => <button key={id} title={id} aria-label={id} aria-pressed={id === value} onClick={() => choose(id)}><img src={`/stickers/${id}.webp`} alt="" width="44" height="44" loading="lazy" draggable={false}/></button>)}
@@ -66,7 +77,7 @@ export function PicturePicker({ doc, value, change, choose }: { doc: Creation; v
   </div>
 }
 
-function PixelEditor({ data, done }: { data: string; done: (data?: string) => void }) {
+export function PixelEditor({ data, done }: { data: string; done: (data?: string) => void }) {
   const [cells, set] = useState(data), [ink, pick] = useState(13), [tool, use] = useState<'draw' | 'erase' | 'fill'>('draw'), [past, remember] = useState<string[]>([])
   const canvas = useRef<HTMLCanvasElement>(null), last = useRef<[number, number] | null>(null), now = useRef(cells)
   useEffect(() => {
@@ -153,6 +164,7 @@ export function HeroPanel({ doc, change }: PanelProps) {
 const presets: [string, Partial<Thing>][] = [
   ['Treasure', { name: 'Star', art: 'star', touch: 'collect', points: 10, size: .8 }], ['Enemy', { name: 'Baddie', art: 'goblin', touch: 'hurt', move: 'patrol', speed: 3, hp: 1, stomp: true, points: 50 }], ['Hunter', { name: 'Hunter', art: 'ghost', touch: 'hurt', move: 'chase', speed: 3, hp: 2, points: 80 }],
   ['Boss', { name: 'Boss', art: 'dragon', touch: 'hurt', move: 'chase', speed: 2, hp: 15, shoots: 3, size: 2.4, points: 500 }], ['Finish', { name: 'Finish', art: 'redflag', touch: 'win', size: 1.5, points: 100 }], ['Friend', { name: 'Friend', art: 'owl', touch: 'talk', say: 'Good luck out there!', points: 0 }],
+  ['Magnet', { name: 'Magnet', art: 'magnet', touch: 'magnet', size: .9, points: 10 }], ['Double points', { name: 'Double', art: 'bolt', touch: 'double', size: .9, points: 10 }], ['Giant', { name: 'Mushroom', art: 'mushroom', touch: 'big', size: .9, points: 10 }],
   ['Portal', { name: 'Portal', art: 'portal', touch: 'portal', points: 0 }], ['Platform', { name: 'Platform', art: 'wood', touch: 'carry', move: 'patrol', float: true, speed: 2, points: 0 }], ['Extra life', { name: 'Heart', art: 'heart', touch: 'heal', size: .8, points: 0 }],
 ]
 
@@ -201,7 +213,7 @@ export function CastPanel({ doc, change, open, show }: PanelProps & { open: numb
   </>
 }
 
-function SceneArt({ doc, scene }: { doc: Creation; scene: Creation['look']['scene'] }) {
+export function SceneArt({ doc, scene }: { doc: Creation; scene: Creation['look']['scene'] }) {
   const canvas = useRef<HTMLCanvasElement>(null), { style, ground } = doc.look
   useEffect(() => {
     const id = setTimeout(() => {
@@ -254,7 +266,8 @@ function ThenRow({ doc, then, set, drop }: { doc: Creation; then: Then; set: (t:
     {then.do === 'spawn' && <>{n('How many', 1, 8)} {who}</>}
     {then.do === 'clear' && who}
     {then.do === 'turn' && <>{who} into <select aria-label="Into" value={then.n} onChange={e => set({ ...then, n: Number(e.target.value) })}>{things(doc)}</select></>}
-    {(then.do === 'fast' || then.do === 'freeze') && <>for {n('Seconds', 1, 60)} seconds</>}
+    {then.do === 'gift' && <>worth {n('Percent of a full reward', 1, 100)}% of a full reward</>}
+    {['fast', 'freeze', 'double', 'magnet'].includes(then.do) && <>for {n('Seconds', 1, 60)} seconds</>}
     <button aria-label="Remove action" onClick={drop}><Trash2/></button>
   </div>
 }
@@ -263,6 +276,9 @@ const ideas: [string, (doc: Creation) => Rule | null][] = [
   ['Welcome message', () => ({ when: 'start', thing: 0, n: 0, then: [{ ...newThen('say'), text: 'Let’s go!' }] })],
   ['Surprise drop every 10s', d => d.things.length ? { when: 'every', thing: 0, n: 10, then: [{ ...newThen('spawn'), n: 2 }] } : null],
   ['Speed up at 500 points', () => ({ when: 'score', thing: 0, n: 500, then: [{ ...newThen('fast'), n: 10 }, { ...newThen('say'), text: 'Turbo!' }] })],
+  ['Double points on a 10 combo', () => ({ when: 'combo', thing: 0, n: 10, then: [{ ...newThen('double'), n: 6 }, { ...newThen('say'), text: 'On fire!' }] })],
+  ['Boss at 45s', d => { const at = d.things.findIndex(t => t.hp >= 10); return at < 0 ? null : { when: 'time', thing: 0, n: 45, then: [{ ...newThen('spawn'), thing: at, n: 1 }, { ...newThen('say'), text: 'Here it comes…' }, newThen('shake')] } }],
+  ['Give tokens at 500 points', () => ({ when: 'score', thing: 0, n: 500, then: [{ ...newThen('gift'), n: 25 }] })],
   ['Lights out after 20s', () => ({ when: 'time', thing: 0, n: 20, then: [newThen('dark'), newThen('shake')] })],
 ]
 
@@ -277,15 +293,17 @@ export function RulesPanel({ doc, change }: PanelProps) {
     {(goal.win === 'collect' || goal.win === 'defeat') && <Slide label="How many" value={goal.n} min={0} max={100} show={goal.n ? undefined : 'All of them'} change={n => set({ n }, 'goal')}/>}
     <Slide label="Time limit" value={goal.time} min={0} max={180} step={5} show={goal.time ? `${goal.time}s` : 'None'} change={time => set({ time }, 'time')}/>
     {loops.includes(doc.control) && <Options label="The level" options={['0', '1', '2'] as const} value={String(doc.loop) as '0' | '1' | '2'} words={{ 0: ['Ends', 'One time through'], 1: ['Loops', 'Same order forever'], 2: ['Shuffles', 'Mixes its pieces up'] }} choose={k => change(tidy({ ...doc, loop: Number(k) as 0 | 1 | 2 }))}/>}
+    <Switch label="Combos" note="Scoring without a pause is worth up to five times more" on={doc.combo} change={combo => change({ ...doc, combo })}/>
     <h3>Your own rules</h3>
     {!doc.rules.length && <p className="mk-note">Make things happen: messages, surprise enemies, power-ups, plot twists.</p>}
     {doc.rules.map((rule, i) => <section className="mk-rule" key={i}>
       <header>When<button aria-label="Delete rule" onClick={() => change({ ...doc, rules: doc.rules.filter((_, k) => k !== i) })}><Trash2/></button></header>
       <div className="mk-then">
-        <select aria-label="When" value={rule.when} onChange={e => { const when = e.target.value as Rule['when']; setRule(i, { ...rule, when, n: when === 'every' ? 10 : when === 'time' ? 20 : when === 'score' ? 500 : 0 }) }}>{whens.map(w => <option key={w} value={w}>{whenWords[w]}</option>)}</select>
+        <select aria-label="When" value={rule.when} onChange={e => { const when = e.target.value as Rule['when']; setRule(i, { ...rule, when, n: when === 'every' || when === 'combo' ? 10 : when === 'time' ? 20 : when === 'score' ? 500 : 0 }) }}>{whens.map(w => <option key={w} value={w}>{whenWords[w]}</option>)}</select>
         {(rule.when === 'every' || rule.when === 'time') && <><Num label="Seconds" value={rule.n} min={1} max={600} change={n => setRule(i, { ...rule, n })}/> seconds</>}
+        {rule.when === 'combo' && <><Num label="Points in a row" value={rule.n} min={2} max={100} change={n => setRule(i, { ...rule, n })}/> in a row</>}
         {rule.when === 'score' && <Num label="Score" value={rule.n} min={1} change={n => setRule(i, { ...rule, n })}/>}
-        {(rule.when === 'touch' || rule.when === 'zap' || rule.when === 'gone') && <select aria-label="Which character" value={rule.thing} onChange={e => setRule(i, { ...rule, thing: Number(e.target.value) })}>{things(doc)}</select>}
+        {['touch', 'zap', 'gone', 'half'].includes(rule.when) && <select aria-label="Which character" value={rule.thing} onChange={e => setRule(i, { ...rule, thing: Number(e.target.value) })}>{things(doc)}</select>}
       </div>
       <header>Then</header>
       {rule.then.map((then, k) => <ThenRow key={k} doc={doc} then={then} set={t => setRule(i, { ...rule, then: rule.then.map((x, j) => j === k ? t : x) }, `then-${i}-${k}`)} drop={() => setRule(i, { ...rule, then: rule.then.filter((_, j) => j !== k) })}/>)}
@@ -293,7 +311,8 @@ export function RulesPanel({ doc, change }: PanelProps) {
     </section>)}
     {doc.rules.length < LIMITS.rules && <>
       <button className="mk-more big" onClick={() => change({ ...doc, rules: [...doc.rules, { when: 'touch', thing: 0, n: 0, then: [{ ...newThen('say'), text: 'Hello!' }] }] })}><Plus/>Add a rule</button>
-      <div className="mk-ideas"><small>Ideas</small>{ideas.map(([name, make]) => <button key={name} onClick={() => { const rule = make(doc); if (rule) change({ ...doc, rules: [...doc.rules, rule] }) }}>{name}</button>)}</div>
+      <div className="mk-ideas"><small>Ideas</small>{ideas.map(([name, make]) => { const rule = make(doc); return rule && <button key={name} onClick={() => change({ ...doc, rules: [...doc.rules, rule] })}>{name}</button> })}</div>
+      {doc.rules.some(r => r.then.some(t => t.do === 'gift')) && <p className="mk-note">“Give tokens” does something once this game has a token. Launch one after publishing and choose “Your own rules”.</p>}
     </>}
   </>
 }

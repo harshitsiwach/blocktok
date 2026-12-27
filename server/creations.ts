@@ -84,27 +84,43 @@ function card(row: Record<string, unknown>) {
 }
 const tally = (row: Record<string, unknown>) => ({ target: row.target, likes: Number(row.likes), liked: flag(row.liked), players: Number(row.players), comments: Number(row.comments) })
 
-export function creationsRouter(store?: Store, authenticate = identity) {
+// Which games have a token, and how many items each one sells. Games with a token are locked, because players are paid by their scores.
+export interface Extras { coins: Record<string, unknown>[]; shops: Record<string, unknown>[] }
+export type Badges = (games: number[]) => Promise<Extras>
+const none: Extras = { coins: [], shops: [] }
+export function creationsRouter(store?: Store, authenticate = identity, badges: Badges = async () => none) {
   const router = express.Router()
   router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next() })
   router.use(rateLimit({ windowMs: 60_000, limit: 240 }), express.json({ limit: LIMITS.bytes + 4000 }))
   router.use(async (req, res, next) => {
     if (!store) return void res.status(503).json({ error: 'Community games are awaiting database setup.' })
     res.locals.actor = await authenticate(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] ?? '', undefined, req.get('X-Post-Proof')) ?? ''
-    // Published games are public. Anything that writes, or lists your own games, needs a verified wallet.
-    if (!res.locals.actor && (req.method !== 'GET' || req.query.feed === 'mine')) return void res.status(401).json({ error: 'Reconnect your Privy wallet to do that.' })
+    // Published games are public. Anything that writes needs a verified wallet.
+    if (!res.locals.actor && req.method !== 'GET') return void res.status(401).json({ error: 'Reconnect your Privy wallet to do that.' })
     next()
   })
   const ask = async (res: express.Response, action: Action, values: Partial<Input> = {}) => {
     try { return await store!({ action, actor: res.locals.actor, target: '', content: '', doc: '', parent: null, page: 0, ...values }) } catch { res.status(503).json({ error: 'Community games are temporarily unavailable.' }) }
+  }
+  const cards = async (rows: Record<string, unknown>[]) => {
+    const { coins, shops } = rows.length ? await badges(rows.map(r => Number(r.id))).catch(() => none) : none, coin = new Map(coins.map(c => [Number(c.game), c])), stock = new Map(shops.map(s => [Number(s.game), Number(s.items)]))
+    return rows.map(row => ({ ...card(row), coin: coin.get(Number(row.id)) ?? null, items: stock.get(Number(row.id)) ?? 0 }))
+  }
+  const locked = async (id: string, res: express.Response, token: string, sold = '') => {
+    const { coins, shops } = await badges([Number(id)]).catch(() => none), why = coins.length ? token : shops.some(s => Number(s.sold)) ? sold : ''
+    if (why) res.status(409).json({ error: why })
+    return !!why
   }
   const pageOf = (req: express.Request) => { const n = Number(req.query.page ?? 0); return Number.isSafeInteger(n) && n > 0 ? Math.min(n, 5000) : 0 }
   const clean = (text: unknown) => typeof text === 'string' ? text.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim() : ''
 
   router.get('/', async (req, res) => {
     const feed = req.query.feed === 'mine' ? 'mine' : req.query.feed === 'top' ? 'top' : 'new'
-    const rows = await ask(res, feed, { content: clean(req.query.q).slice(0, LIMITS.title), page: pageOf(req) })
-    if (rows) res.json({ items: rows.slice(0, PAGE).map(card), more: rows.length > PAGE })
+    // A creator's list is as public as the games on it. Without proof, nothing in it is marked as liked.
+    const author = String(req.query.author ?? ''), open = feed === 'mine' && !res.locals.actor
+    if (open && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(author)) return void res.status(400).json({ error: 'Choose a creator.' })
+    const rows = await ask(res, feed, { content: clean(req.query.q).slice(0, LIMITS.title), page: pageOf(req), ...(open ? { actor: author } : {}) })
+    if (rows) res.json({ items: (await cards(rows.slice(0, PAGE))).map(game => open ? { ...game, liked: false } : game), more: rows.length > PAGE })
   })
   router.get('/stats', async (req, res) => {
     const ids = String(req.query.ids ?? '').split(',').filter(isOfficial)
@@ -123,7 +139,7 @@ export function creationsRouter(store?: Store, authenticate = identity) {
   router.post('/', paced, async (req, res) => {
     const made = submitted(req, res), parent = Number(req.body?.parent)
     const rows = made && await ask(res, 'publish', { ...made, parent: Number.isSafeInteger(parent) && parent > 0 ? parent : null })
-    if (rows) res.status(rows.length ? 201 : 409).json(rows.length ? { items: rows.map(card), more: false } : { error: `You can publish up to ${OWNED} games. Delete one first.` })
+    if (rows) res.status(rows.length ? 201 : 409).json(rows.length ? { items: await cards(rows), more: false } : { error: `You can publish up to ${OWNED} games. Delete one first.` })
   })
 
   const target = (req: express.Request, res: express.Response, made = false) => {
@@ -133,14 +149,18 @@ export function creationsRouter(store?: Store, authenticate = identity) {
   }
   router.get('/:target', async (req, res) => {
     const id = target(req, res, true), rows = id && await ask(res, 'one', { target: id })
-    if (rows) res.status(rows.length ? 200 : 404).json(rows.length ? { items: rows.map(card), more: false } : { error: 'That game is gone.' })
+    if (rows) res.status(rows.length ? 200 : 404).json(rows.length ? { items: await cards(rows), more: false } : { error: 'That game is gone.' })
   })
   router.put('/:target', paced, async (req, res) => {
-    const id = target(req, res, true), made = id && submitted(req, res), rows = id && made && await ask(res, 'update', { ...made, target: id })
-    if (rows) res.status(rows.length ? 200 : 403).json(rows.length ? { items: rows.map(card), more: false } : { error: 'Only the creator can update this game.' })
+    const id = target(req, res, true), made = id && submitted(req, res)
+    if (!id || !made || await locked(id, res, 'This game has a token, so its rules are locked to keep scores fair. Publish your changes as a new game.')) return
+    const rows = await ask(res, 'update', { ...made, target: id })
+    if (rows) res.status(rows.length ? 200 : 403).json(rows.length ? { items: await cards(rows), more: false } : { error: 'Only the creator can update this game.' })
   })
   router.delete('/:target', async (req, res) => {
-    const id = target(req, res, true), rows = id && await ask(res, 'remove', { target: id })
+    const id = target(req, res, true)
+    if (!id || await locked(id, res, 'This game has a token that players are earning, so it cannot be deleted.', 'People own items from this game, so it cannot be deleted.')) return
+    const rows = await ask(res, 'remove', { target: id })
     if (rows) res.status(rows.length ? 200 : 403).json(rows.length ? { items: [], more: false } : { error: 'Only the creator can delete this game.' })
   })
   const react = (action: Action): express.RequestHandler => async (req, res) => {

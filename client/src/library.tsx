@@ -1,9 +1,11 @@
 import { createContext, useContext } from 'react'
 import type { GameId } from '../../shared/catalog.ts'
 import type { Creation } from '../../shared/maker/doc.ts'
-import { isSample, official, SAMPLE_SEED, samples } from '../../shared/official.ts'
-import type { Game, Tally } from './maker/api.tsx'
-import type { Token } from './Posts.tsx'
+import { isSample, official, sampleOf, samples } from '../../shared/official.ts'
+import type { Game, Tally } from './maker/api.ts'
+import type { Token } from './postCredentials.ts'
+import type { Session } from './session.tsx'
+import type { WalletPort } from './sol.ts'
 
 export interface Entry { target: string; title: string; by: string; genre: string; about: string; cover?: string; doc?: Creation; made?: Game }
 
@@ -26,7 +28,7 @@ export function originalOf(target: string): Entry | undefined {
   let entry = shelf.get(target)
   if (entry) return entry
   if (isSample(target)) {
-    const doc = samples[target].make(SAMPLE_SEED)
+    const doc = sampleOf(target)
     entry = { target, title: doc.title, by: 'BlockTok', genre: samples[target].type, about: doc.about, cover: `/arcade/${target}.webp`, doc }
   } else if (Object.hasOwn(official, target)) {
     const { name, genre, about } = official[target as GameId]
@@ -39,11 +41,13 @@ const made = new Map<number, Entry>()
 export function entryOf(game: Game): Entry {
   const old = made.get(game.id)
   // Keep the same object while the game itself is unchanged, so covers do not restart on every refresh.
-  if (old?.made && JSON.stringify(old.made.doc) === JSON.stringify(game.doc)) return old
+  // Lists read before the wallet is confirmed cannot say what is yours. Once known, it stays known until sign-out.
+  if (old?.made && old.made.coin?.id === game.coin?.id && old.made.items === game.items && (old.made.mine || !game.mine) && JSON.stringify(old.made.doc) === JSON.stringify(game.doc)) return old
   const entry = { target: String(game.id), title: game.title, by: game.author, genre: genreOf(game.doc), about: game.doc.about, doc: game.doc, made: game }
   made.set(game.id, entry)
   return entry
 }
+export const forgetEntries = () => made.clear()
 export const tallyOf = (g: Game | Tally): Tally => ({ target: 'target' in g ? g.target : String(g.id), likes: g.likes, liked: g.liked, players: g.players, comments: g.comments })
 
 const BESTS = 'blocktok:bests'
@@ -57,13 +61,29 @@ export function keepBest({ target, title }: Entry, score: number) {
 }
 
 export const compact = (n: number) => n < 1000 ? String(n) : Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n)
-export const linkTo = (target: string) => `${location.origin}${location.pathname}#game/${target}`
+// Facts the server writes into the page, like its public address.
+export const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name=blocktok-${name}]`)?.content ?? ''
+const home = () => { const origin = meta('origin'); return origin.startsWith('https://') ? origin : location.origin }
+export const playLink = (target: string) => `${home()}/play/${target}`
 
 export interface Social {
+  session: Session
+  // True where nobody can sign in, like a game framed on another site.
+  plain: boolean
   token: Token
+  wallet?: WalletPort
+  launching: boolean
+  // Goes up whenever something was launched, bought or sold, so lists know to look again.
+  changed: number
+  touch: () => void
+  mint: (entry: Entry) => void
+  stock: (entry: Entry) => void
+  shop: (entry: Entry) => void
+  wallets: () => void
+  open: (hash: string) => void
   tallies: Record<string, Tally>
   note: (items: (Game | Tally)[]) => void
-  attempt: (why: string, run: () => Promise<void>) => Promise<boolean>
+  attempt: (run: () => Promise<void>) => Promise<boolean>
   like: (target: string, on?: boolean) => void
   say: (text: string) => void
   share: (entry: Entry) => void

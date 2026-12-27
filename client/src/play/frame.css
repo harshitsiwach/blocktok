@@ -24,7 +24,8 @@
 .ar-pad { display: grid; grid-template-columns: 74px 74px 92px; align-items: end; justify-items: center; gap: 11px; }
 .ar-pad button { width: 72px; height: 72px; }
 .ar-pad .hop { width: 92px; height: 92px; }
-.strike .ar-pad { grid-template-areas: '. swap jump' '. dash fire'; }
+.strike .ar-pad { grid-template-areas: '. swap jump' 'blast dash fire'; }
+.strike .b-blast { grid-area: blast; background: #1f9b68cc; border-color: #a5ffd6; color: #fff; }
 .strike .b-swap { grid-area: swap; width: 58px; height: 58px; font-size: 13px; }
 .strike .b-jump { grid-area: jump; }
 .strike .b-dash { grid-area: dash; }
@@ -40,3 +41,35 @@
 .slice .ar-bar i { background: #2a171233; border-color: #2a171255; }
 @media (pointer: coarse) { .ar-weapon { bottom: auto; top: calc(max(10px, env(safe-area-inset-top)) + 50px); font-size: 15px; padding: 7px 12px; } }
 @media (max-width: 420px) { .arcade .mk-chips span, .arcade .mk-buttons button { height: 36px; } .arcade .mk-chips span { padding: 0 10px; font-size: 14px; } .arcade .mk-buttons button { width: 38px; } }
+
+.ar-hit.crit { width: 60px; height: 60px; margin: -30px; }
+.ar-hit.crit::before, .ar-hit.crit::after { inset: 28px 0; background: linear-gradient(90deg, #ffd23f 34%, transparent 34% 66%, #ffd23f 66%); }
+.ar-from { position: absolute; left: 50%; top: 50%; width: min(300px, 62vmin); height: min(300px, 62vmin); translate: -50% -50%; pointer-events: none; animation: ar-from .9s ease-out both; background: radial-gradient(circle at 50% 0, #ff2e50, #ff2e5000 34%); mask: radial-gradient(circle, transparent 62%, #000 64% 70%, transparent 72%); }
+@keyframes ar-from { 0%, 30% { opacity: 1; } 100% { opacity: 0; } }
+.ar-feed { position: absolute; left: calc(50% + 46px); top: calc(50% + 22px); display: grid; gap: 1px; justify-items: start; pointer-events: none; }
+.ar-feed b { font: italic 800 clamp(14px, 2.1vmin, 18px)/1.15 Exo, sans-serif; white-space: nowrap; text-shadow: 0 1px 5px #000c; animation: ar-feed 1.6s ease-out both; }
+@keyframes ar-feed { 0% { opacity: 0; transform: translateX(-10px); } 12% { opacity: 1; transform: none; } 65% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }
+
+.ar-goals { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+.ar-goals li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 3px 10px; border-radius: 11px; background: #090c1ca8; transition: background .3s; }
+.ar-goals b { font-weight: 650; }
+.ar-goals span { font-weight: 800; color: #ffd257; font-variant-numeric: tabular-nums; }
+.ar-goals .done { background: #22b26ae6; animation: mk-bump .4s cubic-bezier(.2, 1.7, .4, 1); }
+.ar-goals .done span { color: #fff; }
+/* Little room: only the mission being worked on. */
+@media (max-width: 560px), (max-height: 460px) { .ar-left .done, .ar-left .ar-goals li:not(.done) ~ li { display: none; } .ar-goals { font-size: 12.5px; } .ar-goals b { white-space: nowrap; } .ar-banner { top: 28%; } }
+.mk-card .ar-goals { width: min(330px, 100%); margin: 2px auto 14px; font-size: 14.5px; }
+.mk-card .ar-goals li { padding: 7px 14px; border-radius: 13px; background: #ffffff17; }
+.mk-card .ar-goals .done { animation: none; }
+
+/* The kitchen ticket in Blade Frenzy. */
+.ar-ticket { position: absolute; right: max(16px, env(safe-area-inset-right)); top: calc(max(12px, env(safe-area-inset-top)) + 58px); display: flex; align-items: center; gap: 12px; padding: 11px 16px 11px 13px; border-radius: 7px; color: #2a1712; background: #fffaf0; box-shadow: 0 8px 22px #5a35144d; rotate: 1.4deg; pointer-events: none; animation: ar-ticket .45s cubic-bezier(.2, 1.5, .4, 1); }
+.ar-ticket::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 7px; background: conic-gradient(from 135deg at 50% 0, #fffaf0 90deg, transparent 0) 0 0 / 12px 7px; }
+.ar-ticket i { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset -4px -5px 0 #0002, inset 4px 4px 0 #fff6; }
+.ar-ticket p { margin: 0; }
+.ar-ticket b { font-size: 17px; font-weight: 750; white-space: nowrap; }
+.ar-ticket span { display: block; height: 5px; margin-top: 4px; border-radius: 3px; background: #2a171226; overflow: hidden; }
+.ar-ticket em { display: block; height: 100%; background: #d5362c; transition: width .2s linear; }
+.ar-ticket strong { font: italic 900 24px/1 Exo, sans-serif; animation: ar-ink .3s ease-out; }
+@keyframes ar-ticket { from { transform: translateY(-40px) rotate(9deg); opacity: 0; } }
+@media (max-width: 560px) { .ar-ticket { right: 50%; translate: 50% 0; top: calc(max(12px, env(safe-area-inset-top)) + 118px); padding: 7px 13px; } .slice .ar-banner { top: 31%; } }

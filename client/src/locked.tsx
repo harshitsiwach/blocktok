@@ -1,5 +1,8 @@
-import { createRoot } from 'react-dom/client'
-import { Gate } from './Shell.tsx'
+import { useEffect } from 'react'
+import type { Backstage } from './session.tsx'
 
-createRoot(document.getElementById('root')!).render(<Gate status="Privy sign-in is unavailable. Install the wallet dependencies and restart BlockTok."/>)
-
+// Used when the sign-in packages are not installed. Games and the maker still work.
+export function PrivySession({ asked, report }: Backstage) {
+  useEffect(() => report({ state: 'guest', trouble: asked ? 'Sign-in is not installed on this server. Run npm run install:privy and restart.' : '' }), [asked])
+  return null
+}

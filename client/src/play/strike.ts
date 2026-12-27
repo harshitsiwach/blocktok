@@ -4,12 +4,14 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { clamp, ease, lerp, newHud, Pad, pick, turn, type Build, type Engine } from './engine.ts'
+import { Career } from './career.ts'
+import { armory, boonCard, boons, missions, numbers, sectors, type Boon } from './strikeKit.ts'
 
-type Kind = 'skimmer' | 'crawler' | 'lancer' | 'bruiser' | 'warden'
+type Kind = 'skimmer' | 'crawler' | 'lancer' | 'bruiser' | 'warden' | 'burster' | 'guard'
 interface Block { x: number; z: number; w: number; d: number; h: number }
 interface Foe {
   kind: Kind; root: T.Group; body: T.MeshStandardMaterial; parts: T.Object3D[]; x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; hp: number; full: number
-  flash: number; gun: number; seed: number; side: number; age: number; charge: number; aim: T.Vector3; bite: number; beam?: T.Mesh
+  flash: number; gun: number; seed: number; side: number; age: number; charge: number; aim: T.Vector3; bite: number; beam?: T.Mesh; shield?: T.Mesh; burn: number
 }
 interface Orb { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; size: number }
 interface Drop { kind: 'health' | 'shield' | 'over'; mesh: T.Mesh; age: number }
@@ -17,7 +19,8 @@ interface Drop { kind: 'health' | 'shield' | 'over'; mesh: T.Mesh; age: number }
 const HALF = 27, EYE = 1.62, RADIUS = .45
 const stats: Record<Kind, { hp: number; r: number; points: number; speed: number; colour: number; body: number }> = {
   skimmer: { hp: 34, r: .72, points: 100, speed: 6.5, colour: 0xff3d9a, body: 0x5b2a63 }, crawler: { hp: 26, r: .56, points: 80, speed: 9, colour: 0x7dff5a, body: 0x2f5a3a }, lancer: { hp: 70, r: .8, points: 220, speed: 3.6, colour: 0xffc93d, body: 0x6b4a22 },
-  bruiser: { hp: 210, r: 1.45, points: 450, speed: 2.6, colour: 0xff5a2e, body: 0x5c2a26 }, warden: { hp: 1100, r: 2.5, points: 3000, speed: 2.4, colour: 0x9a5bff, body: 0x35245f },
+  bruiser: { hp: 210, r: 1.45, points: 450, speed: 2.6, colour: 0xff5a2e, body: 0x5c2a26 },
+  burster: { hp: 30, r: .62, points: 90, speed: 4.6, colour: 0xffb52e, body: 0x5a4320 }, guard: { hp: 95, r: .85, points: 260, speed: 3, colour: 0x4dc8ff, body: 0x27405f }, warden: { hp: 1100, r: 2.5, points: 3000, speed: 2.4, colour: 0x9a5bff, body: 0x35245f },
 }
 const weapons = [
   { name: 'Pulse', wait: .088, dmg: 14, rays: 1, spread: .009, kick: .35, colour: 0x5df0ff, pierce: false },
@@ -29,6 +32,10 @@ const layout: Block[] = [
   { x: 0, z: -16, w: 9, d: 1.6, h: 2.1 }, { x: 0, z: 16, w: 9, d: 1.6, h: 2.1 }, { x: -19, z: 0, w: 1.6, d: 9, h: 2.1 }, { x: 19, z: 0, w: 1.6, d: 9, h: 2.1 }, { x: -7.5, z: 9, w: 2, d: 2, h: 1 }, { x: 7.5, z: -9, w: 2, d: 2, h: 1 },
   { x: 9, z: 6.5, w: 1.7, d: 1.7, h: 5 }, { x: -9, z: -6.5, w: 1.7, d: 1.7, h: 5 }, { x: -22, z: -22, w: 4, d: 4, h: 6 }, { x: 22, z: 22, w: 4, d: 4, h: 6 }, { x: 22, z: -22, w: 4, d: 4, h: 6 }, { x: -22, z: 22, w: 4, d: 4, h: 6 },
 ]
+
+const pads = [[10.5, 0], [-10.5, 0], [0, 10.5], [0, -10.5]] as const
+// The glowing part of each enemy, in its own space. Hits there count double.
+const weak: Record<Kind, [y: number, z: number, r: number]> = { skimmer: [0, .46, .3], crawler: [.1, .43, .27], lancer: [.34, .34, .32], bruiser: [.23, .98, .52], warden: [.4, 1.7, .85], burster: [0, 0, 0], guard: [.12, -.5, .42] }
 
 function panelTexture(seed: number, base: string, line: string) {
   const canvas = document.createElement('canvas'), c = canvas.getContext('2d')!
@@ -63,29 +70,31 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   const v1 = new T.Vector3(), v2 = new T.Vector3(), v3 = new T.Vector3(), q = new T.Quaternion(), m4 = new T.Matrix4(), tint = new T.Color(), up = new T.Vector3(0, 1, 0), forward = new T.Vector3()
 
   // Sky, light and arena
+  const mood = { low: new T.Color(sectors[0].low), mid: new T.Color(sectors[0].mid), high: new T.Color(sectors[0].high), sunTop: new T.Color(sectors[0].sunTop), sunLow: new T.Color(sectors[0].sunLow), fog: new T.Color(sectors[0].fog), light: new T.Color(sectors[0].light), floor: new T.Color(sectors[0].floor) }
   const dome = new T.Mesh(new T.SphereGeometry(300, 32, 18), new T.ShaderMaterial({
-    side: T.BackSide, depthWrite: false, fog: false,
+    side: T.BackSide, depthWrite: false, fog: false, uniforms: { low: { value: mood.low }, mid: { value: mood.mid }, high: { value: mood.high }, sunTop: { value: mood.sunTop }, sunLow: { value: mood.sunLow } },
     vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: `varying vec3 p; float h(vec2 v){ return fract(sin(dot(v,vec2(12.9898,78.233)))*43758.5453); }
-      void main(){ vec3 d = normalize(p); float y = d.y; vec3 c = mix(vec3(.62,.1,.32), vec3(.17,.06,.36), smoothstep(-.02,.26,y)); c = mix(c, vec3(.012,.012,.07), smoothstep(.2,.75,y));
-      vec3 s = normalize(vec3(.35,.2,-1.)); float a = distance(d,s); float disc = smoothstep(.285,.28,a); float band = step(.18, fract((d.y - .2) * 26.)) ; c = mix(c, mix(vec3(.88,.09,.3), vec3(.95,.62,.16), clamp((d.y+.03)*2.3,0.,1.)), disc * mix(1., band, smoothstep(.3,.02,d.y))); c += vec3(.8,.18,.34) * .22 * smoothstep(.8,.25,a);
+    fragmentShader: `uniform vec3 low, mid, high, sunTop, sunLow; varying vec3 p; float h(vec2 v){ return fract(sin(dot(v,vec2(12.9898,78.233)))*43758.5453); }
+      void main(){ vec3 d = normalize(p); float y = d.y; vec3 c = mix(low, mid, smoothstep(-.02,.26,y)); c = mix(c, high, smoothstep(.2,.75,y));
+      vec3 s = normalize(vec3(.35,.2,-1.)); float a = distance(d,s); float disc = smoothstep(.285,.28,a); float band = step(.18, fract((d.y - .2) * 26.)) ; c = mix(c, mix(sunTop, sunLow, clamp((d.y+.03)*2.3,0.,1.)), disc * mix(1., band, smoothstep(.3,.02,d.y))); c += sunTop * .2 * smoothstep(.8,.25,a);
       vec2 g = floor(vec2(atan(d.z,d.x)*120., y*150.)); c += step(.9965,h(g)) * smoothstep(.15,.5,y) * (.6+.4*h(g+3.)); gl_FragColor = vec4(c,1.); }`,
   }))
-  scene.add(dome, new T.HemisphereLight(0xb7a4ff, 0x2a1a52, 1.5))
-  const sun = new T.DirectionalLight(0xffa98a, 2.5)
+  const dawn = new T.HemisphereLight(0xb7a4ff, 0x2a1a52, 1.5)
+  scene.add(dome, dawn)
+  const sun = new T.DirectionalLight(0xffa98a, 2)
   sun.position.set(12, 16, -34)
   const flare = new T.PointLight(0x6fe9ff, 0, 15, 1.6)
   scene.add(sun, flare)
   const floorMap = panelTexture(7, '#1d1f45', '#5b6cff')
   floorMap.repeat.set(9, 9)
-  const floor = new T.Mesh(new T.PlaneGeometry(HALF * 2 + 8, HALF * 2 + 8), new T.MeshStandardMaterial({ map: floorMap, roughness: .42, metalness: .35, emissive: 0x2a36b8, emissiveMap: floorMap, emissiveIntensity: .5 }))
+  const floor = new T.Mesh(new T.PlaneGeometry(HALF * 2 + 8, HALF * 2 + 8), new T.MeshStandardMaterial({ map: floorMap, roughness: .74, metalness: .1, emissive: 0x2a36b8, emissiveMap: floorMap, emissiveIntensity: .5 }))
   floor.rotation.x = -Math.PI / 2
   scene.add(floor)
   const edgePaint = new T.LineBasicMaterial({ color: 0x59e8ff, transparent: true, opacity: .95 }), warmEdge = new T.LineBasicMaterial({ color: 0xff4f9e, transparent: true, opacity: .95 })
   layout.forEach((b, i) => {
     const map = panelTexture(31 + i * 7, i % 3 ? '#2b2a5e' : '#3b2458', '#8f7bff')
     map.repeat.set(Math.max(1, Math.round(b.w / 3)), Math.max(1, Math.round(b.h / 2)))
-    const box = new T.BoxGeometry(b.w, b.h, b.d), mesh = new T.Mesh(box, new T.MeshStandardMaterial({ map, roughness: .5, metalness: .4 })), rim = new T.LineSegments(new T.EdgesGeometry(box), b.h > 2.2 ? warmEdge : edgePaint)
+    const box = new T.BoxGeometry(b.w, b.h, b.d), mesh = new T.Mesh(box, new T.MeshStandardMaterial({ map, roughness: .55, metalness: .2, emissive: 0x6a68d8, emissiveMap: map, emissiveIntensity: .75 })), rim = new T.LineSegments(new T.EdgesGeometry(box), b.h > 2.2 ? warmEdge : edgePaint)
     mesh.position.set(b.x, b.h / 2, b.z)
     rim.position.copy(mesh.position)
     rim.scale.setScalar(1.003)
@@ -98,6 +107,10 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   const spires = new T.InstancedMesh(new T.CylinderGeometry(.4, 1.6, 1, 6), new T.MeshStandardMaterial({ color: 0x2a1d58, roughness: .7, flatShading: true }), 60)
   for (let i = 0; i < 60; i++) { const a = i / 60 * 6.283 + Math.sin(i * 7) * .05, r = 46 + (i * 37 % 40), h = 10 + (i * 53 % 34); spires.setMatrixAt(i, m4.compose(v1.set(Math.cos(a) * r, h / 2 - 4, Math.sin(a) * r), q.identity(), v2.set(2.6, h, 2.6))) }
   scene.add(spires)
+  // Launch pads: step on one and fly.
+  const padPaint = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { t: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){ u = uv - .5; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: 'uniform float t; varying vec2 u; void main(){ float r = length(u) * 2., w = fract(r * 2.2 - t * 1.3); float a = smoothstep(1.,.92,r) * (smoothstep(.55,1.,w) * .9 + smoothstep(.86,.98,r) * 1.4 + .12); gl_FragColor = vec4(vec3(.35,1.,.72) * a * 1.5, a); }' })
+  for (const [x, z] of pads) { const m = new T.Mesh(new T.PlaneGeometry(3, 3), padPaint); m.rotation.x = -Math.PI / 2; m.position.set(x, .04, z); const glow = new T.Mesh(new T.CylinderGeometry(1.2, 1.35, 1.5, 20, 1, true), new T.MeshBasicMaterial({ color: 0x3dffa8, transparent: true, opacity: .08, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending })); glow.position.set(x, .75, z); scene.add(m, glow) }
 
   // Pools
   const glow = (() => { const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = c.height = 64; const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.3, '#ffffffaa'); g.addColorStop(1, '#ffffff00'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c) })()
@@ -138,7 +151,13 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       add(shapes.spike, light, 0, .32, -.16, .38, .46, .38)
       for (const [x, z] of [[-1, .3], [1, .3], [-1, -.3], [1, -.3]]) parts.push(add(shapes.slab, body, x * .47, -.15, z, .09, .57, .1, 0, 0, x * .6))
     } else if (kind === 'lancer') {
-      add(shapes.core, body, 0, 0, 0, .42, .98, .42); add(shapes.eye, light, 0, .34, .34, .19); parts.push(add(shapes.hoop, light, 0, 0, 0, .86, .86, .86, 1.57)); add(shapes.spike, body, 0, -1.15, 0, .8, .9, .8, Math.PI)
+      add(shapes.core, body, 0, 0, 0, .42, .98, .42); add(shapes.eye, light, 0, .34, .34, .21); parts.push(add(shapes.hoop, light, 0, 0, 0, .86, .86, .86, 1.57)); add(shapes.spike, body, 0, -1.15, 0, .8, .9, .8, Math.PI)
+    } else if (kind === 'burster') {
+      add(shapes.core, body, 0, 0, 0, .4); parts.push(add(shapes.eye, light, 0, 0, 0, .3), add(shapes.hoop, body, 0, 0, 0, .52, .52, .9), add(shapes.hoop, body, 0, 0, 0, .52, .52, .9, 1.57))
+      for (let k = 0; k < 6; k++) add(shapes.spike, light, Math.sin(k * 1.05) * .5, Math.cos(k * 1.05) * .5, 0, .22, .34, .22, 0, 0, -k * 1.05)
+    } else if (kind === 'guard') {
+      add(shapes.slab, body, 0, -.05, 0, .84, 1.05, .6); add(shapes.core, body, 0, .72, 0, .34); add(shapes.eye, light, 0, .74, .25, .12); add(shapes.eye, light, 0, .12, -.4, .26); add(shapes.spike, body, 0, -.95, 0, .9, .8, .9, Math.PI)
+      for (const x of [-1, 1]) parts.push(add(shapes.slab, body, x * .62, .1, .1, .26, .7, .36))
     } else {
       const k = s.r
       add(shapes.core, body, 0, 0, 0, k * .84); add(shapes.eye, light, 0, k * .16, k * .68, k * .3)
@@ -148,17 +167,7 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     return { g, body, parts }
   }
 
-  // The gun in your hands
-  const hands = new T.Group(), guns: T.Group[] = [], metal = new T.MeshStandardMaterial({ color: 0x2c3263, roughness: .35, metalness: .7 }), pale = new T.MeshStandardMaterial({ color: 0xc9d2ff, roughness: .4, metalness: .4 })
-  weapons.forEach((w, i) => {
-    const g = new T.Group(), lit = new T.MeshBasicMaterial({ color: new T.Color(w.colour).multiplyScalar(.95), toneMapped: false }), part = (sx: number, sy: number, sz: number, x: number, y: number, z: number, paint: T.Material) => { const p = new T.Mesh(shapes.slab, paint); p.scale.set(sx, sy, sz); p.position.set(x, y, z); g.add(p) }
-    part(.07, .19, .09, 0, -.13, .12, metal)
-    if (i === 0) { part(.1, .12, .46, 0, 0, 0, metal); part(.055, .055, .36, 0, .015, -.38, pale); part(.106, .025, .3, 0, .02, -.02, lit); part(.03, .05, .12, 0, .09, .04, pale) }
-    if (i === 1) { part(.15, .13, .38, 0, 0, 0, metal); for (const x of [-.038, .038]) part(.062, .062, .36, x, .02, -.33, pale); part(.156, .02, .2, 0, .02, 0, lit); part(.17, .07, .17, 0, -.03, -.24, metal) }
-    if (i === 2) { part(.09, .11, .5, 0, 0, .02, metal); for (const x of [-.05, .05]) part(.022, .07, .62, x, .02, -.46, pale); part(.02, .02, .6, 0, .02, -.46, lit); part(.1, .05, .1, 0, .1, .1, lit) }
-    guns.push(g)
-    hands.add(g)
-  })
+  const { hands, guns, muzzle, suit } = armory(weapons.map(w => w.colour)), digits = numbers(scene)
   const flash = new T.Sprite(new T.SpriteMaterial({ map: glow, blending: T.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false, opacity: 0 }))
   hands.scale.setScalar(.82)
   hands.add(flash)
@@ -166,6 +175,10 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
 
   const me = { x: 0, y: 0, z: 14, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, hp: 100, shield: 0, ground: true, jumps: 0, dash: 0, dashWait: 0, wait: 0, gun: 0, swap: 0, kick: 0, over: 0, fov: 80, tilt: 0, bob: 0, shake: 0, dx: 0, dz: 0, fire: false, grace: 0 }
   let foes: Foe[] = [], orbs: Orb[] = [], drops: Drop[] = [], wave = 0, queue: Kind[] = [], next = 0, rest = 2, chain = 0, chainTime = 0, kills = 0, time = 0, banner = 0, stop = 0
+  const none = (): Record<Boon, number> => ({ rapid: 0, power: 0, crit: 0, leech: 0, chain: 0, jump: 0, dash: 0, comet: 0, plate: 0, blast: 0, pierce: 0, glass: 0 })
+  let boon = none(), cards: { id: Boon; card: T.Sprite; x: number; z: number; age: number }[] = [], shells: { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; mesh: T.Mesh }[] = []
+  let sector = sectors[0], dealt = 0, lastKill = -9, streaks = 0, slowmo = 0, padWait = 0, blastWait = 0
+  const whole = () => 100 - boon.glass * 30, force = () => (me.over > 0 ? 2 : 1) * (1 + boon.power * .2) * (1 + boon.glass * .6), blastEvery = () => 7 / (1 + boon.blast * .35), dashEvery = () => 1.15 / (1 + boon.dash * .35)
   const engine: Engine = { hud, over: null, thumb: null, frame, begin, press, release, resize, dispose }
   const say = (text: string, note?: string) => { hud.banner = { id: ++banner, text, note } }
 
@@ -190,11 +203,13 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     return best
   }
 
+  const shieldShape = new T.CylinderGeometry(1.25, 1.25, 2.1, 6, 1, true, -.95, 1.9)
   function spawn(kind: Kind, x: number, z: number) {
-    const { g, body, parts } = model(kind), s = stats[kind], tough = 1 + wave * .045, y = kind === 'skimmer' ? 3.2 : kind === 'lancer' ? 2.4 : s.r * .8
+    const { g, body, parts } = model(kind), s = stats[kind], tough = 1 + wave * .045, y = kind === 'skimmer' ? 3.2 : kind === 'lancer' ? 2.4 : kind === 'burster' ? 1.7 : kind === 'guard' ? 1.35 : s.r * .8
     g.position.set(x, y, z)
     scene.add(g)
-    foes.push({ kind, root: g, body, parts, x, y, z, vx: 0, vy: 0, vz: 0, r: s.r, hp: s.hp * tough, full: s.hp * tough, flash: 0, gun: 1.2 + Math.random() * 1.6, seed: Math.random() * 99, side: Math.random() < .5 ? 1 : -1, age: 0, charge: 0, aim: new T.Vector3(), bite: 0 })
+    foes.push({ kind, root: g, body, parts, x, y, z, vx: 0, vy: 0, vz: 0, r: s.r, hp: s.hp * tough, full: s.hp * tough, flash: 0, gun: 1.2 + Math.random() * 1.6, seed: Math.random() * 99, side: Math.random() < .5 ? 1 : -1, age: 0, charge: 0, aim: new T.Vector3(), bite: 0, burn: 0 })
+    if (kind === 'guard') { const f = foes.at(-1)!; f.shield = new T.Mesh(shieldShape, new T.MeshBasicMaterial({ color: new T.Color(0x4dc8ff).multiplyScalar(1.2), transparent: true, opacity: .34, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false })); f.shield.position.set(0, .1, .72); g.add(f.shield) }
     ring(x, y, z, s.colour, 7)
     spray(x, y, z, 14, 6, s.colour, .12, .6, false)
     if (engine.over === null && wave) sound.tone(90, .3, .1, 'sawtooth', 300)
@@ -202,22 +217,54 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   function nextWave() {
     wave++
     let budget = 2.6 + wave * 2.3
-    const kinds: [Kind, number, number][] = [['crawler', 1, 1], ['skimmer', 1.5, 1], ['lancer', 3, 3], ['bruiser', 6, 4]]
+    const kinds: [Kind, number, number][] = [['crawler', 1, 1], ['skimmer', 1.5, 1], ['burster', 1.4, 2], ['lancer', 3, 3], ['bruiser', 6, 4], ['guard', 3.4, 6]]
     queue = []
     if (wave % 5 === 0) { queue.push('warden'); budget *= .55 }
     while (budget > 0) { const options = kinds.filter(([, cost, from]) => from <= wave && cost <= Math.max(1, budget)), [kind, cost] = pick(options); queue.push(kind); budget -= cost }
     next = .4
-    say(`Wave ${wave}`, wave % 5 === 0 ? 'The Warden is here' : wave === 3 ? 'Lancers charge before they fire. Dash!' : wave === 4 ? 'Bruisers hit hard. Use the Rail' : undefined)
+    const place = sectors[Math.floor((wave - 1) / 5) % sectors.length], arrived = wave > 1 && wave % 5 === 1
+    if (arrived) sector = place
+    say(arrived ? place.name : `Wave ${wave}`, arrived ? `Wave ${wave}` : wave % 5 === 0 ? 'The Warden is here' : wave === 1 ? 'Glowing spots take double damage' : wave === 2 ? 'Bursters blow up. Near their friends is best' : wave === 3 ? 'Lancers charge before they fire. Dash!' : wave === 4 ? 'Bruisers hit hard. Use the Rail' : wave === 6 ? 'Guards only block the front' : undefined)
+    mission('wave', wave, true)
+    if (boon.plate) me.shield = Math.min(75, me.shield + 20 * boon.plate)
     sound.effect('gate')
   }
-  function kill(f: Foe) {
+  const career = new Career('strike', missions)
+  const mission = (id: string, n: number, best = false) => {
+    const done = career.count(id, n, best)
+    if (!done) return
+    hud.score += 500
+    feed('Mission done +500', '#7dffb0')
+    sound.effect('win')
+    if (!done.up) return
+    suit(career.level)
+    me.hp = whole()
+    say(`Level ${career.level + 1}`, `New colours. Every point now counts ${Math.round(career.worth * 100)}%`)
+  }
+  const feed = (text: string, tone: string) => { hud.feed = [...hud.feed.slice(-3), { id: ++banner, text, tone }] }
+  function kill(f: Foe, how = '') {
+    if (f.hp < -1e6) return
+    f.hp = -1e7
     const s = stats[f.kind], big = f.kind === 'bruiser' || f.kind === 'warden'
     chain++
     chainTime = 3.4
     kills++
     hud.combo = Math.min(8, 1 + Math.floor(chain / 3))
-    hud.score += s.points * hud.combo
-    me.hp = Math.min(100, me.hp + (big ? 14 : 4))
+    const quick = time - lastKill < 1.1 ? ++streaks : (streaks = 1), points = Math.round(s.points * hud.combo * (how ? 1.5 : 1) * career.worth)
+    lastKill = time
+    hud.score += points
+    feed(`+${points}${how ? ` ${how}` : ''}`, how ? '#ffd23f' : '#ffffff')
+    if (quick >= 3) { hud.score += quick * 60; feed(['Triple', 'Quad', 'Penta'][quick - 3] ?? `${quick} in a row`, '#ff7ab0'); sound.tone(700 + quick * 120, .22, .12, 'triangle', 1500) }
+    me.hp = Math.min(whole(), me.hp + (big ? 14 : 4) * (1 + boon.leech))
+    mission('kills', 1)
+    mission('streak', chain, true)
+    mission('quick', quick, true)
+    if (how === 'boom') mission('boom', 1)
+    else if (me.gun === 2) mission('rail', 1)
+    if (f.kind === 'warden') mission('boss', 1)
+    if (f.kind === 'burster') { explode(f.x, f.y, f.z, 4.3, 95, true); f.r = 0 }
+    if (boon.chain) for (const o of foes) if (o.hp > 0) { const far = Math.hypot(o.x - f.x, o.y - f.y, o.z - f.z); if (far < 5 + boon.chain * 1.5) { streak(new T.Vector3(f.x, f.y, f.z), new T.Vector3(o.x, o.y, o.z), .06, .24, 0xa58bff, 3); damage(o, 16 + boon.chain * 14, false) } }
+    if (!queue.length && !foes.some(o => o.hp > 0)) { slowmo = calm ? 0 : .85; say('Clear!', wave % 5 === 0 ? 'The Warden is down' : undefined) }
     spray(f.x, f.y, f.z, big ? 46 : 22, big ? 12 : 8, s.colour, big ? .24 : .16, .9)
     spray(f.x, f.y, f.z, big ? 26 : 12, 6, 0xffffff, .1, .5)
     ring(f.x, f.y, f.z, s.colour, big ? 16 : 8)
@@ -235,37 +282,103 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       drops.push({ kind, mesh, age: 0 })
     }
     remove(f)
+    f.hp = -1e7
   }
-  function remove(f: Foe) { scene.remove(f.root); f.body.dispose(); if (f.beam) { scene.remove(f.beam); (f.beam.material as T.Material).dispose() } f.hp = -1 }
-  function hurt(n: number) {
+  function remove(f: Foe) { f.shield?.geometry !== shieldShape || (f.shield.material as T.Material).dispose(); scene.remove(f.root); f.body.dispose(); if (f.beam) { scene.remove(f.beam); (f.beam.material as T.Material).dispose() } f.hp = -1 }
+  // Every way of losing health goes through here, so shields, burning and kills behave the same whatever caused them.
+  function damage(f: Foe, n: number, crit: boolean, how = '') {
+    if (f.hp <= 0) return
+    f.hp -= n
+    f.flash = 1
+    digits.show(f.x, f.y + f.r, f.z, n, crit)
+    if (f.hp <= 0) kill(f, how)
+  }
+  function explode(x: number, y: number, z: number, r: number, dmg: number, hostile: boolean, how = '') {
+    ring(x, y, z, hostile ? 0xffb52e : 0x5dffb0, r * 2.4)
+    ring(x, y + .3, z, 0xffffff, r * 1.5)
+    spray(x, y, z, 44, 13, hostile ? 0xffb52e : 0x5dffb0, .2, .7)
+    spray(x, y, z, 18, 7, 0xffffff, .12, .4)
+    flare.color.setHex(hostile ? 0xffb52e : 0x5dffb0)
+    flare.intensity = 60
+    const far = Math.hypot(me.x - x, me.y + 1 - y, me.z - z)
+    me.shake = Math.max(me.shake, clamp(1.3 - far / 12, 0, 1))
+    sound.effect('boom')
+    if (hostile && far < r) hurt(28 * (1 - far / r * .5), x, z)
+    for (const f of [...foes]) if (f.hp > 0) { const gap = Math.hypot(f.x - x, f.y - y, f.z - z) - f.r; if (gap < r) { f.vx += (f.x - x) * 3; f.vz += (f.z - z) * 3; damage(f, dmg * (1 - Math.max(0, gap) / r * .6), false, how) } }
+  }
+  function blast() {
+    if (blastWait > 0 || engine.over) return
+    blastWait = blastEvery()
+    camera.getWorldDirection(v1)
+    const mesh = new T.Mesh(shapes.core, new T.MeshBasicMaterial({ color: new T.Color(0x5dffb0).multiplyScalar(1.6), toneMapped: false }))
+    mesh.scale.setScalar(.17)
+    scene.add(mesh)
+    shells.push({ x: me.x + v1.x * .7, y: me.y + EYE - .1 + v1.y * .7, z: me.z + v1.z * .7, vx: v1.x * 23 + me.vx * .4, vy: v1.y * 23 + 4.5, vz: v1.z * 23 + me.vz * .4, life: 1.5, mesh })
+    me.kick = Math.max(me.kick, 1)
+    sound.tone(240, .2, .16, 'triangle', 90)
+  }
+  // Three offers in front of the player after each wave. Walk into one, or shoot it.
+  function deal() {
+    const open = (Object.keys(boons) as Boon[]).filter(id => boon[id] < boons[id].most), chosen: Boon[] = []
+    while (chosen.length < 3 && open.length) chosen.push(open.splice(Math.floor(Math.random() * open.length), 1)[0])
+    chosen.forEach((id, i) => {
+      const a = me.yaw + (1 - i) * .52
+      let far = 7.5
+      while (far > 3 && (solid(me.x - Math.sin(a) * far, .4, me.z - Math.cos(a) * far, 1, 1) || Math.abs(me.x - Math.sin(a) * far) > HALF - 2 || Math.abs(me.z - Math.cos(a) * far) > HALF - 2)) far -= .5
+      const x = me.x - Math.sin(a) * far, z = me.z - Math.cos(a) * far, card = boonCard(id, boon[id])
+      card.position.set(x, 1.8, z)
+      scene.add(card)
+      cards.push({ id, card, x, z, age: -i * .12 })
+    })
+    if (chosen.length) say('Choose a power', touch ? 'Walk into one' : 'Walk into one or shoot it')
+  }
+  function clearCards() { for (const c of cards) { scene.remove(c.card); c.card.material.map?.dispose(); c.card.material.dispose() } cards = [] }
+  function take(c: (typeof cards)[number]) {
+    const { name, note, tone } = boons[c.id]
+    boon[c.id]++
+    if (c.id === 'plate') me.shield = Math.min(75, me.shield + 40)
+    me.hp = Math.min(whole(), me.hp + (c.id === 'glass' ? 0 : 10))
+    ring(c.x, 1.4, c.z, Number(`0x${tone.slice(1)}`), 9)
+    spray(c.x, 1.8, c.z, 30, 7, Number(`0x${tone.slice(1)}`), .12, .8, false)
+    say(name, note)
+    sound.effect('win')
+    clearCards()
+    rest = .9
+  }
+  function hurt(n: number, x = me.x, z = me.z) {
     // A short grace period, so a pack cannot take you from full health in a single second.
     if (engine.over || me.dash > 0 || me.grace > 0) return
     me.grace = .34
     if (me.shield > 0) { const soak = Math.min(me.shield, n); me.shield -= soak; n -= soak * .8 }
     me.hp -= n
     hud.hurt++
+    if (Math.hypot(x - me.x, z - me.z) > .3) hud.from = { id: hud.hurt, angle: Math.round(Math.atan2((x - me.x) * Math.cos(me.yaw) - (z - me.z) * Math.sin(me.yaw), -(x - me.x) * Math.sin(me.yaw) - (z - me.z) * Math.cos(me.yaw)) * 57.3) }
     me.shake = Math.max(me.shake, .45)
     sound.effect('hurt')
     if (!touch) return void check()
     navigator.vibrate?.(30)
     check()
   }
-  function check() { if (me.hp <= 0) { me.hp = 0; engine.over = { won: false, reason: `Wave ${wave}, ${kills} down` }; sound.effect('lose') } }
+  function check() { if (me.hp <= 0) { me.hp = 0; career.save(); engine.over = { won: false, reason: `Wave ${wave}, ${kills} down` }; sound.effect('lose') } }
 
   function begin() {
     foes.forEach(remove)
     drops.forEach(d => scene.remove(d.mesh))
-    foes = []; orbs = []; drops = []; queue = []
+    shells.forEach(s => scene.remove(s.mesh))
+    clearCards()
+    foes = []; orbs = []; drops = []; queue = []; shells = []; boon = none(); sector = sectors[0]; dealt = 0; lastKill = -9; streaks = 0; slowmo = blastWait = padWait = 0
     Object.assign(me, { x: 0, y: 0, z: 14, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, hp: 100, shield: 0, ground: true, jumps: 0, dash: 0, dashWait: 0, wait: 0, gun: 0, swap: 0, kick: 0, over: 0, shake: 0, fire: false })
     Object.assign(hud, newHud(), { cross: true, weapon: weapons[0].name })
     wave = 0; rest = 1.1; chain = kills = 0; engine.over = null
+    career.start()
+    suit(career.level)
     pad.release()
     pad.live = true
   }
   function release() { pad.release(); pad.live = !engine.over; me.fire = false }
   function swapTo(i: number) { const n = (i + 3) % 3; if (n === me.gun) return; me.gun = n; me.swap = 1; me.wait = Math.max(me.wait, .16); hud.weapon = weapons[n].name; sound.tone(520, .07, .1, 'square', 760) }
   function jump() {
-    if (me.jumps >= 2) return
+    if (me.jumps >= 2 + boon.jump) return
     me.vy = me.jumps ? 10.2 : 10.8
     if (me.jumps) { ring(me.x, me.y + .1, me.z, 0x5df0ff, 4); sound.tone(420, .16, .12, 'triangle', 800) } else sound.effect('jump')
     me.jumps++
@@ -277,7 +390,7 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     me.dx = size > .1 ? x / size : -Math.sin(me.yaw)
     me.dz = size > .1 ? z / size : -Math.cos(me.yaw)
     me.dash = .17
-    me.dashWait = 1.15
+    me.dashWait = dashEvery()
     me.vy = Math.max(me.vy, 0)
     sound.effect('dash')
   }
@@ -286,9 +399,10 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     if (!down) return
     if (id === 'jump') jump()
     if (id === 'dash') dash()
+    if (id === 'blast') blast()
     if (id === 'swap') swapTo(me.gun + 1)
   }
-  pad.onKey = code => { if (code === 'Space') jump(); if (code.startsWith('Shift')) dash(); if (/^Digit[123]$/.test(code)) swapTo(Number(code[5]) - 1); if (code === 'KeyQ' || code === 'KeyE') swapTo(me.gun + (code === 'KeyE' ? 1 : -1)) }
+  pad.onKey = code => { if (code === 'Space') jump(); if (code.startsWith('Shift')) dash(); if (code === 'KeyF' || code === 'KeyG') blast(); if (/^Digit[123]$/.test(code)) swapTo(Number(code[5]) - 1); if (code === 'KeyQ' || code === 'KeyE') swapTo(me.gun + (code === 'KeyE' ? 1 : -1)) }
   pad.onWheel = way => swapTo(me.gun + way)
   function wish(): [number, number] {
     let x = Number(pad.held('KeyD', 'ArrowRight')) - Number(pad.held('KeyA', 'ArrowLeft')), y = Number(pad.held('KeyS', 'ArrowDown')) - Number(pad.held('KeyW', 'ArrowUp'))
@@ -298,13 +412,13 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   }
 
   function shoot() {
-    const w = weapons[me.gun], power = me.over > 0 ? 2 : 1
-    me.wait = w.wait * (me.over > 0 ? .72 : 1)
+    const w = weapons[me.gun], power = force(), through = w.pierce || (me.gun === 0 && boon.pierce > 0)
+    me.wait = w.wait * (me.over > 0 ? .72 : 1) / (1 + boon.rapid * .18)
     me.kick = w.kick
     me.shake = Math.max(me.shake, w.kick * .06)
     camera.getWorldPosition(v1)
-    hands.localToWorld(v3.set(0, .02, -.72))
-    let landed = false
+    hands.localToWorld(v3.set(0, .014, muzzle[me.gun]))
+    let landed = false, precise = false
     for (let i = 0; i < w.rays; i++) {
       const d = v2.set((Math.random() - .5) * 2 * w.spread, (Math.random() - .5) * 2 * w.spread, -1).normalize().applyQuaternion(camera.quaternion), wall = blocked(v1, d, 90)
       const hits: [Foe, number][] = []
@@ -315,25 +429,32 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
         if (off < r * r) hits.push([f, along])
       }
       hits.sort((a, b) => a[1] - b[1])
-      const struck = w.pierce ? hits : hits.slice(0, 1), reach = !w.pierce && struck.length ? struck[0][1] : wall
+      const struck = w.pierce ? hits : hits.slice(0, through ? 2 : 1), reach = !w.pierce && struck.length && (!through || struck.length > 1) ? struck.at(-1)![1] : wall
       forward.copy(d).multiplyScalar(reach).add(v1)
       streak(v3, forward, w.pierce ? .09 : .028, w.pierce ? .32 : .07, w.colour)
-      if (!struck.length) { if (reach < 89) spray(forward.x, forward.y, forward.z, w.rays > 1 ? 2 : 4, 3.4, w.colour, .06, .3) }
+      if (!struck.length) {
+        if (reach < 89) spray(forward.x, forward.y, forward.z, w.rays > 1 ? 2 : 4, 3.4, w.colour, .06, .3)
+        // A card can be picked by shooting it.
+        for (const c of cards) if (c.age > .25) { const ox = c.x - v1.x, oy = 1.8 - v1.y, oz = c.z - v1.z, along = ox * d.x + oy * d.y + oz * d.z; if (along > 0 && along < wall + 1 && ox * ox + oy * oy + oz * oz - along * along < .95) { take(c); break } }
+      }
       for (const [f, along] of struck) {
+        const face = f.root.rotation.y, sin = Math.sin(face), cos = Math.cos(face), x = v1.x + d.x * along, y = v1.y + d.y * along, z = v1.z + d.z * along
         landed = true
-        f.hp -= w.dmg * power * (w.rays > 1 ? clamp(1.25 - along / 26, .3, 1) : 1)
-        f.flash = 1
         f.vx += d.x * w.kick * 1.4
         f.vz += d.z * w.kick * 1.4
-        spray(v1.x + d.x * along, v1.y + d.y * along, v1.z + d.z * along, w.pierce ? 12 : 3, 5, 0xffffff, .07, .35)
-        if (f.hp <= 0 && f.hp > -1e6 && foes.includes(f)) { kill(f); f.hp = -1e7 }
+        if (f.kind === 'guard' && !w.pierce && d.x * sin + d.z * cos < -.2) { spray(x, y, z, 5, 5, 0x4dc8ff, .07, .3); if (f.shield) (f.shield.material as T.MeshBasicMaterial).opacity = .9; if (Math.random() < .5) sound.tone(2100, .05, .05, 'triangle', 1500); continue }
+        const [wy, wz, wr] = weak[f.kind], ox = f.x + sin * wz - v1.x, oy = f.y + wy - v1.y, oz = f.z + cos * wz - v1.z, near = ox * d.x + oy * d.y + oz * d.z, r = wr * (touch ? 1.25 : 1), crit = wr > 0 && ox * ox + oy * oy + oz * oz - near * near < r * r && (f.kind === 'guard' || d.x * sin + d.z * cos < .15)
+        if (crit) precise = true
+        spray(x, y, z, w.pierce ? 12 : 3, 5, crit ? 0xffd23f : 0xffffff, crit ? .1 : .07, .35)
+        damage(f, w.dmg * power * (w.rays > 1 ? clamp(1.25 - along / 26, .3, 1) : 1) * (crit ? 2 + boon.crit * .75 : 1), crit, crit ? 'weak spot' : '')
       }
     }
+    if (precise) { mission('weak', 1); hud.crit = hud.hit + 1; sound.tone(2300, .06, .07, 'triangle', 1500) }
     if (landed) { hud.hit++; sound.tone(1500, .035, .06, 'square', 900) }
     foes = foes.filter(f => f.hp > 0)
     flash.material.color.setHex(w.colour).multiplyScalar(1.6)
     flash.material.opacity = 1
-    flash.position.set(0, .02, -.75)
+    flash.position.set(0, .014, muzzle[me.gun] - .03)
     flash.scale.setScalar(.28 + w.kick * .24)
     flare.color.setHex(w.colour)
     flare.intensity = 9 + w.kick * 14
@@ -356,6 +477,15 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       me.vy -= 27 * dt
     }
     me.dashWait = Math.max(0, me.dashWait - dt)
+    blastWait = Math.max(0, blastWait - dt)
+    padWait -= dt
+    if (me.ground && me.y < .1 && padWait <= 0 && pads.some(([x, z]) => Math.hypot(me.x - x, me.z - z) < 1.35)) {
+      me.vy = 17.5; me.ground = false; me.jumps = 1; padWait = .5
+      ring(me.x, .2, me.z, 0x3dffa8, 10); spray(me.x, .3, me.z, 18, 8, 0x3dffa8, .1, .6, false)
+      sound.tone(260, .4, .2, 'triangle', 1100)
+      mission('pads', 1)
+    }
+    if (boon.comet && me.dash > 0) for (const f of foes) if (f.hp > 0 && f.burn <= 0 && Math.hypot(f.x - me.x, f.y - me.y - 1, f.z - me.z) < f.r + 1.7) { f.burn = .35; damage(f, 60 * boon.comet * force(), false, 'comet') }
     for (const axis of ['x', 'z'] as const) {
       const from = me[axis]
       me[axis] = clamp(from + me[axis === 'x' ? 'vx' : 'vz'] * dt, -HALF + .7, HALF - .7)
@@ -394,8 +524,26 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     f.age += dt
     f.flash = Math.max(0, f.flash - dt * 9)
     f.bite -= dt
+    f.burn -= dt
     let wx = 0, wz = 0
-    if (f.kind === 'skimmer') {
+    if (f.kind === 'burster') {
+      // Drifts in, swells, and takes everyone around it along.
+      wx = nx
+      wz = nz
+      f.vy = lerp(f.vy, (me.y + 1.25 + Math.sin(f.age * 2.4 + f.seed) * .35 - f.y) * 2.2, ease(dt, 3))
+      if (f.charge > 0 || (!dummy && !engine.over && far < 3.4 && f.age > .8)) {
+        if (!f.charge) sound.tone(420, .5, .09, 'square', 1700)
+        f.charge += dt
+        wx = wz = 0
+        if (f.charge > .52) return damage(f, 1e5, false)
+      }
+    } else if (f.kind === 'guard') {
+      const want = clamp((far - 8) * .3, -.6, 1)
+      wx = nx * want - nz * f.side * .3
+      wz = nz * want + nx * f.side * .3
+      f.vy = lerp(f.vy, (ground(f.x, f.z, .5, f.y) + 1.35 - f.y) * 3, ease(dt, 4))
+      if (f.shield) { const p = f.shield.material as T.MeshBasicMaterial; p.opacity = lerp(p.opacity, .3 + Math.sin(f.age * 5) * .05, ease(dt, 6)) }
+    } else if (f.kind === 'skimmer') {
       const want = clamp((far - 11) * .3, -1, 1), wave2 = Math.sin(f.age * .7 + f.seed)
       wx = nx * want - nz * f.side * (.75 + wave2 * .3)
       wz = nz * want + nx * f.side * (.75 + wave2 * .3)
@@ -443,7 +591,7 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       f.gun -= dt * haste
       if ((f.kind === 'crawler' || f.kind === 'bruiser' || f.kind === 'warden') && reach < f.r + 1.45 && (f.kind !== 'crawler' || f.age % .9 < dt * 2 || f.bite > .3)) { if (f.bite < 5) { f.bite = f.kind === 'crawler' ? -.2 : .2; if (f.age - f.charge > .8) { f.charge = f.age; hurt(f.kind === 'crawler' ? 9 : 22); me.vx += nx * 9; me.vz += nz * 9 } } }
       if (f.kind === 'lancer') lance(f, dt, reach)
-      else if (f.kind !== 'crawler' && f.gun <= 0 && reach < 42) {
+      else if (f.kind !== 'crawler' && f.kind !== 'burster' && f.gun <= 0 && reach < 42) {
         v1.set(f.x, f.y, f.z)
         v2.set(dx, dy - .2, dz).normalize()
         const clear = blocked(v1, v2, reach) > reach - 1.2, boss = f.kind === 'warden'
@@ -461,10 +609,10 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       }
     }
     f.root.position.set(f.x, f.y, f.z)
-    f.root.rotation.y = lerp(f.root.rotation.y, f.root.rotation.y + turn(Math.atan2(dx, dz) - f.root.rotation.y), ease(dt, 7))
+    f.root.rotation.y = lerp(f.root.rotation.y, f.root.rotation.y + turn(Math.atan2(dx, dz) - f.root.rotation.y), ease(dt, f.kind === 'guard' ? 1.7 : 7))
     f.root.rotation.x = f.kind === 'skimmer' ? .18 : 0
     f.root.rotation.z = f.kind === 'skimmer' ? -f.side * .24 : 0
-    f.root.scale.setScalar(Math.min(1, f.age * 3) * (1 + f.flash * .1))
+    f.root.scale.setScalar(Math.min(1, f.age * 3) * (1 + f.flash * .1) * (f.kind === 'burster' ? 1 + f.charge * 1.5 + Math.sin(f.age * (6 + f.charge * 60)) * .05 : 1))
     f.body.emissive.setHex(s.colour).multiplyScalar(.16).addScalar(f.flash * .9)
     f.parts.forEach((p, i) => {
       if (f.kind === 'crawler') p.rotation.x = Math.sin(f.age * 19 + i * 2.1) * .7
@@ -502,7 +650,28 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   }
 
   function world(dt: number, live: boolean) {
-    for (const f of foes) brain(f, dt, !live)
+    for (const f of [...foes]) if (f.hp > 0) brain(f, dt, !live)
+    foes = foes.filter(f => f.hp > 0)
+    shells = shells.filter(s => {
+      s.life -= dt
+      s.vy -= 20 * dt
+      s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt
+      s.mesh.position.set(s.x, s.y, s.z)
+      s.mesh.rotation.x += dt * 9
+      spray(s.x, s.y, s.z, 1, .6, 0x5dffb0, .09, .35, false)
+      if (s.life > 0 && s.y > .15 && Math.abs(s.x) < HALF && Math.abs(s.z) < HALF && !solid(s.x, s.y, s.z, .1, .1) && !foes.some(f => Math.hypot(f.x - s.x, f.y - s.y, f.z - s.z) < f.r + .3)) return true
+      scene.remove(s.mesh)
+      ;(s.mesh.material as T.Material).dispose()
+      explode(s.x, Math.max(.4, s.y), s.z, 5.2 + boon.blast * 1.3, 125 * force(), false, 'boom')
+      return false
+    })
+    for (const c of cards) {
+      c.age += dt
+      const grow = clamp(c.age * 3.4, 0, 1), near = Math.hypot(me.x - c.x, me.z - c.z), size = grow * (near < 2.6 ? 1.1 : 1)
+      c.card.position.y = 1.8 + Math.sin(c.age * 2.2 + c.x) * .1
+      c.card.scale.set(2.5 * size, 1.56 * size, 1)
+      if (live && c.age > .4 && near < 1.5 && me.y < 2.2) { take(c); break }
+    }
     let n = 0
     orbs = orbs.filter(o => {
       o.life -= dt
@@ -521,7 +690,7 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       if (far < 5.5 && live) p.lerp(v1.set(me.x, me.y + .9, me.z), ease(dt, 7.5 - far))
       else p.y = lerp(p.y, .95 + Math.sin(d.age * 3) * .14, ease(dt, 4))
       if (far < 1.15 && live) {
-        if (d.kind === 'health') me.hp = Math.min(100, me.hp + 32)
+        if (d.kind === 'health') me.hp = Math.min(whole(), me.hp + 32)
         if (d.kind === 'shield') me.shield = Math.min(75, me.shield + 40)
         if (d.kind === 'over') { me.over = 9; say('Overdrive', 'Double damage') }
         sound.effect('heal')
@@ -589,7 +758,14 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   function frame(dt: number, phase: 'demo' | 'live' | 'still') {
     const real = dt
     if (phase === 'still') dt = 0
-    if (stop > 0) { stop -= real; dt *= .12 }
+    if (stop > 0) { stop -= real; dt *= .12 } else if (slowmo > 0) { slowmo -= real; dt *= .28 }
+    // The sky, fog and floor drift towards the part of the rift this wave is in.
+    const drift = ease(real, 1.1)
+    for (const key of ['low', 'mid', 'high', 'sunTop', 'sunLow', 'fog', 'light', 'floor'] as const) mood[key].lerp(tint.setHex(sector[key]), drift)
+    ;(scene.fog as T.FogExp2).color.copy(mood.fog)
+    dawn.color.copy(mood.light)
+    ;(floor.material as T.MeshStandardMaterial).emissive.copy(mood.floor)
+    padPaint.uniforms.t.value = time
     time += dt
     wallPaint.uniforms.t.value = time
     if (phase === 'demo') {
@@ -607,7 +783,10 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
         world(dt, !engine.over)
         if (!engine.over) {
           if (queue.length) { if ((next -= dt) <= 0) { next = Math.max(.28, 1.15 - wave * .13) + Math.random() * .3; const kind = queue.pop()!; for (let i = 0; i < 24; i++) { const a = Math.random() * 6.283, r = 14 + Math.random() * 10, x = clamp(Math.cos(a) * r, -24, 24), z = clamp(Math.sin(a) * r, -24, 24); if (Math.hypot(x - me.x, z - me.z) > 10 && !solid(x, .2, z, 1.6, 3)) { spawn(kind, x, z); break } } } }
-          else if (!foes.length && (rest -= dt) <= 0) { rest = 2.6; if (wave) hud.score += wave * 100; nextWave() }
+          else if (!foes.length && (rest -= dt) <= 0) {
+            // A finished wave earns points and a new power. The next one waits until it is chosen.
+            if (wave && dealt < wave) { dealt = wave; hud.score += wave * 100; feed(`+${wave * 100} wave clear`, '#7dffb0'); deal(); rest = cards.length ? 16 : 1 } else { clearCards(); rest = 1.5; nextWave() }
+          }
         }
       }
       hands.visible = true
@@ -620,17 +799,21 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       camera.fov = lerp(camera.fov, me.fov + (me.dash > 0 ? 17 : pace * 4) + me.kick * .8, ease(real, 14))
       guns.forEach((g, i) => { g.visible = i === me.gun })
       const narrow = Math.min(1, camera.aspect * .95)
-      hands.scale.setScalar(camera.aspect < 1 ? .5 : .82)
-      hands.position.set(.27 * narrow + Math.sin(me.bob) * .011 * pace + me.tilt * .5, -.235 - me.swap * .3 + Math.abs(Math.cos(me.bob)) * .01 * pace - clamp(me.vy, -8, 8) * .003, -.6 + me.kick * .05)
+      // Held close to the lens, so the gun never pokes into a wall.
+      hands.scale.setScalar((camera.aspect < 1 ? .5 : .82) * .36)
+      hands.position.set(.27 * narrow + Math.sin(me.bob) * .011 * pace + me.tilt * .5, -.235 - me.swap * .3 + Math.abs(Math.cos(me.bob)) * .01 * pace - clamp(me.vy, -8, 8) * .003, -.6 + me.kick * .05).multiplyScalar(.36)
       hands.rotation.set(me.kick * .07 - me.swap * .7, me.tilt * 2.4, 0)
       flare.position.copy(camera.position).add(camera.getWorldDirection(v1))
       hud.chips = [{ icon: 'heart', text: String(Math.ceil(me.hp)), low: me.hp <= 30 }, { icon: 'flag', text: `Wave ${Math.max(1, wave)}` }]
+      hud.goals = career.shown
       if (me.shield >= 1) hud.chips.push({ icon: 'shield', text: String(Math.ceil(me.shield)) })
       if (me.over > 0) hud.chips.push({ icon: 'bolt', text: `${Math.ceil(me.over)}s` })
       const boss = foes.find(f => f.kind === 'warden')
-      hud.bars = boss ? [{ label: 'Warden', value: Math.max(0, Math.round(boss.hp / boss.full * 50) / 50), tone: '#a974ff' }] : [{ label: 'Dash', value: Math.round((1 - me.dashWait / 1.15) * 20) / 20, tone: '#5df0ff' }]
+      const boom = { label: 'Grenade', value: Math.round((1 - blastWait / blastEvery()) * 20) / 20, tone: '#5dffb0' }
+      hud.bars = boss ? [{ label: 'Warden', value: Math.max(0, Math.round(boss.hp / boss.full * 50) / 50), tone: '#a974ff' }, boom] : [{ label: 'Dash', value: Math.round((1 - me.dashWait / dashEvery()) * 20) / 20, tone: '#5df0ff' }, boom]
     }
     effects(dt)
+    digits.frame(dt, camera.position)
     camera.updateProjectionMatrix()
     wallPaint.uniforms.near.value.set(me.x, me.y + 1.5, me.z)
     dome.position.copy(camera.position)
@@ -642,6 +825,7 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     pad.dispose()
     scene.traverse(node => { const mesh = node as T.Mesh; mesh.geometry?.dispose(); for (const paint of [mesh.material].flat()) if (paint) { (paint as T.MeshStandardMaterial).map?.dispose(); paint.dispose() } })
     composer?.dispose()
+    digits.dispose()
     glow.dispose()
     renderer.dispose()
     renderer.forceContextLoss()

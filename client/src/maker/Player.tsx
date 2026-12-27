@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Clock3, Flag, Heart, KeyRound, Pause, Play, RotateCcw, Shield, Target, Trophy, Volume2, VolumeX, X, Zap } from 'lucide-react'
-import type { Creation, Power } from '../../../shared/maker/doc.ts'
+import type { Played } from '../../../shared/coin.ts'
+import { equip, type Gear } from '../../../shared/items.ts'
+import { levelsOf, type Creation, type Power } from '../../../shared/maker/doc.ts'
 import { World } from '../../../shared/maker/engine.ts'
 import { pilot } from '../../../shared/maker/pilot.ts'
+import { Journey, Recorder, snap } from '../../../shared/maker/replay.ts'
 import { preference, setPreference } from '../options.ts'
 import { preload } from './art.ts'
 import { Controls, hasAction, hasJump, howToPlay, needsStick, type Stick } from './controls.ts'
@@ -11,6 +14,9 @@ import { Sound } from './sound.ts'
 import './player.css'
 
 export interface Result { won: boolean; score: number; seconds: number }
+// A round that can pay out starts from the server's seed and hands back a recording of what was played.
+// What a game's token and items add to a round. `paid` games keep a recording the server can check.
+export interface Rounds { paid: boolean; begin: () => Promise<{ seed: number | null; gear: Gear[] }>; finish: (tape: Recorder, flat: boolean) => void; hud: (now: Played) => ReactNode; result: ReactNode }
 export const artOf = (doc: Creation) => [...new Set([doc.hero.art, doc.hero.shot, 'bomb', ...doc.things.map(t => t.art)])]
 export const freshSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 
@@ -20,7 +26,7 @@ export async function openView(canvas: HTMLCanvasElement, doc: Creation, options
   return new SolidView(canvas, doc, options)
 }
 
-const powerName: Record<Power, string> = { none: '', shoot: 'Fire', spread: 'Fire', slash: 'Slash', dash: 'Dash', bomb: 'Bomb' }
+const powerName: Record<Power, string> = { none: '', shoot: 'Fire', spread: 'Fire', slash: 'Slash', dash: 'Dash', bomb: 'Bomb', blink: 'Blink', boomerang: 'Throw' }
 export function goalText({ goal, control }: Creation): string {
   const { win, n, time } = goal
   switch (win) {
@@ -34,11 +40,12 @@ export function goalText({ goal, control }: Creation): string {
   }
 }
 
-type Phase = 'loading' | 'ready' | 'playing' | 'paused' | 'ending' | 'over'
-interface Hud { score: number; lives: number; keys: number; shield: number; time: number; have: number; need: number; label: string }
+type Phase = 'loading' | 'ready' | 'playing' | 'paused' | 'between' | 'ending' | 'over'
+interface Hud { score: number; lives: number; keys: number; shield: number; time: number; have: number; need: number; label: string; gifts: number; times: number; boss: World['boss']; perks: string[] }
 const read = (w: World): Hud => {
   const p = w.progress()
-  return { score: w.total, lives: w.doc.control === 'aim' ? Math.max(0, w.lives - w.launches) : w.lives, keys: w.keys, shield: w.hero.shield, time: Math.ceil(w.timeLeft), have: p?.have ?? 0, need: p?.need ?? 0, label: p?.label ?? '' }
+  return { score: w.total, lives: w.doc.control === 'aim' ? Math.max(0, w.lives - w.launches) : w.lives, keys: w.keys, shield: w.hero.shield, time: Math.ceil(w.timeLeft), have: p?.have ?? 0, need: p?.need ?? 0, label: p?.label ?? '', gifts: w.gifts, times: w.times, boss: w.boss,
+    perks: [w.twice > 0 && `2× ${Math.ceil(w.twice / 60)}s`, w.magnet > 0 && `Magnet ${Math.ceil(w.magnet / 60)}s`, w.giant > 0 && `Giant ${Math.ceil(w.giant / 60)}s`].filter(Boolean) as string[] }
 }
 
 interface Props {
@@ -51,22 +58,24 @@ interface Props {
   exitLabel?: string
   onResult?: (result: Result) => void
   actions?: ReactNode
+  rounds?: Rounds
 }
 
-export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabel = 'Exit', onResult, actions }: Props) {
+export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabel = 'Exit', onResult, actions, rounds }: Props) {
   const root = useRef<HTMLElement>(null), canvas = useRef<HTMLCanvasElement>(null)
   const [fallback, setFallback] = useState(false)
-  const doc = useMemo<Creation>(() => fallback ? { ...original, view: 'flat' } : original, [original, fallback])
+  const [gear, wear] = useState<Gear[]>([]), whole = useMemo<Creation>(() => equip(fallback ? { ...original, view: 'flat' } : original, gear), [original, fallback, gear]), [level, goto] = useState(0), levels = useMemo(() => levelsOf(whole), [whole]), doc = levels[Math.min(level, levels.length - 1)]
   const [phase, setPhase] = useState<Phase>('loading')
   const [hud, setHud] = useState<Hud | null>(null)
   const [stick, setStick] = useState<Stick | null>(null)
   const [hits, setHits] = useState(0)
   const [muted, setMuted] = useState(() => preference('muted'))
   const [end, setEnd] = useState<Result & { reason: string; fresh: boolean } | null>(null)
-  const [tip, hint] = useState(!!auto)
-  const live = useRef({ phase: 'loading' as Phase, world: null as World | null, controls: null as Controls | null, sound: null as Sound | null, view: null as View | null, report: onResult, best })
+  const [tip, hint] = useState(!!auto), [waiting, wait] = useState(false)
+  const live = useRef({ phase: 'loading' as Phase, world: null as World | null, game: null as Journey | null, next: null as { seed: number | null } | null, controls: null as Controls | null, sound: null as Sound | null, view: null as View | null, report: onResult, best, rounds, tape: null as Recorder | null, starting: false })
   live.current.report = onResult
   live.current.best = best
+  live.current.rounds = rounds
   const touch = useMemo(() => matchMedia('(pointer: coarse)').matches, [])
 
   const go = (next: Phase) => {
@@ -87,14 +96,17 @@ export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabe
       if (!alive) return made.dispose()
       view = state.view = made
       observer.observe(el)
-      go('ready')
       last = performance.now()
       frame = requestAnimationFrame(tick)
-      if (auto) start()
+      if (level && state.game) { sound.unlock(); sound.play(); setHud(read(state.world!)); go('playing'); controls.lock(); return }
+      go('ready')
+      if (state.next) launch(state.next.seed)
+      else if (auto) void start()
     }).catch(() => { if (alive) { if (doc.view === 'flat') go('ready'); else setFallback(true) } })
 
     function drain(world: World, quiet: boolean) {
       for (const m of world.moments) {
+        if (m.kind === 'gift' && !test && !state.rounds?.paid) continue
         view!.burst(m, world)
         if (quiet) continue
         sound.effect(m.kind, m.n)
@@ -121,7 +133,11 @@ export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabe
         if (hold > 0) hold -= dt
         else {
           spare = Math.min(.1, spare + dt)
-          for (; spare > 1 / 60 && !world.over; spare -= 1 / 60) world.step(controls.read(world))
+          for (; spare > 1 / 60 && !world.over; spare -= 1 / 60) {
+            const input = snap(controls.read(world))
+            state.tape?.add(input)
+            world.step(input)
+          }
         }
         drain(world, false)
         if (world.over) {
@@ -129,10 +145,18 @@ export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabe
           controls.release()
           setStick(null)
           ending = 0
+          if (state.game!.between) return go('between')
           go('ending')
+          if (state.tape) state.rounds?.finish(state.tape, fallback)
+          state.tape = null
         }
+      } else if (state.phase === 'between' && (ending += dt) > 1.5) {
+        state.game!.advance()
+        state.world = state.game!.world
+        go('loading')
+        return goto(n => n + 1)
       } else if (state.phase === 'ending' && (ending += dt) > .95) {
-        const result = { won: world.over === 'win', score: world.total, seconds: world.seconds }
+        const result = { won: world.over === 'win', score: world.total, seconds: world.seconds + state.game!.seconds }
         if (document.pointerLockElement) document.exitPointerLock()
         sound.stop()
         setEnd({ ...result, reason: world.reason, fresh: result.score > state.best })
@@ -164,17 +188,40 @@ export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabe
       sound.dispose()
       view?.dispose()
       state.view = null
-      state.world = null
     }
   }, [doc, touch])
+  useEffect(() => () => { live.current.world = live.current.game = null }, [])
 
-  function start() {
+  async function start() {
     const state = live.current
-    if (!state.view) return
-    state.world = new World(doc, freshSeed())
+    if (!state.view || state.starting) return
+    state.sound?.unlock()
+    let seed: number | null = null, worn = gear
+    if (state.rounds) {
+      state.starting = true
+      wait(true)
+      ;({ seed, gear: worn } = await state.rounds.begin())
+      state.starting = false
+      wait(false)
+      if (!state.view) return
+    }
+    // Different gear, or starting over from a later level, means setting the stage again first.
+    const dressed = JSON.stringify(worn) === JSON.stringify(gear)
+    if (dressed && !level) return launch(seed)
+    state.next = { seed }
+    state.world = state.game = null
+    go('loading')
+    if (!dressed) wear(worn)
+    goto(0)
+  }
+  function launch(seed: number | null) {
+    const state = live.current
+    state.next = null
+    state.game = new Journey(whole, seed ?? freshSeed())
+    state.world = state.game.world
+    state.tape = seed === null ? null : new Recorder()
     setHud(read(state.world))
     setEnd(null)
-    state.sound?.unlock()
     state.sound?.play()
     go('playing')
     state.controls?.lock()
@@ -209,7 +256,7 @@ export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabe
       } else if ((e.code === 'Space' || e.code === 'Enter') && !button && (phase === 'ready' || phase === 'over' || phase === 'paused')) {
         e.preventDefault()
         if (phase === 'paused') resume()
-        else start()
+        else void start()
       }
     }
     window.addEventListener('keydown', key)
@@ -222,21 +269,23 @@ export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabe
     onPointerCancel: () => { live.current.controls![name] = false },
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   })
-  const playing = phase === 'playing' || phase === 'ending'
+  const playing = phase === 'playing' || phase === 'ending' || phase === 'between'
   return <section className={`mk-player ${phase}`} ref={root} aria-label={doc.title} style={{ '--tone': doc.look.block } as CSSProperties}>
-    <canvas key={doc.view === 'flat' ? '2d' : '3d'} ref={canvas}/>
+    <canvas key={`${doc.view === 'flat' ? '2d' : '3d'} ${level}`} ref={canvas}/>
     {hits > 0 && playing && <i className="mk-ouch" key={hits}/>}
-    {phase === 'loading' && <div className="mk-loading" role="status"><span/><span/><span/><b>Loading {doc.title}</b></div>}
+    {phase === 'loading' && <div className="mk-loading" role="status"><span/><span/><span/><b>{level ? `Level ${level + 1}` : `Loading ${doc.title}`}</b></div>}
 
     {hud && phase !== 'ready' && phase !== 'loading' && <div className="mk-hud">
       <div className="mk-chips">
         {doc.control !== 'tap' || doc.hero.lives > 0 ? <span className={hud.lives === 1 ? 'low' : ''} aria-label={doc.control === 'aim' ? `${hud.lives} shots left` : `${hud.lives} lives`}>
           {doc.control === 'aim' ? <Target/> : <Heart fill="currentColor"/>}{hud.lives}</span> : null}
         {hud.keys > 0 && <span><KeyRound/>{hud.keys}</span>}
+        {levels.length > 1 && <span className="cool"><Flag/>{level + 1}/{levels.length}</span>}
         {hud.shield > 0 && <span className="cool"><Shield fill="currentColor"/>{hud.shield}</span>}
       </div>
       <div className="mk-score">
         <strong key={hud.score}>{hud.score.toLocaleString('en-US')}</strong>
+        {hud.times > 1 && <em className="mk-times" key={hud.times}>×{hud.times}</em>}
         {(hud.need > 0 || hud.time > 0) && <small>
           {hud.need > 0 && <span><Flag/>{hud.label} {hud.have}/{hud.need}</span>}
           {hud.time > 0 && <span className={hud.time <= 5 ? 'low' : ''}><Clock3/>{hud.time}s</span>}
@@ -248,6 +297,9 @@ export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabe
       </div>
     </div>}
 
+    {hud && playing && hud.perks.length > 0 && <div className="mk-perks">{hud.perks.map(text => <span key={text.split(' ')[0]}>{text}</span>)}</div>}
+    {hud?.boss && playing && <div className="mk-boss"><b>{hud.boss.name}</b><i style={{ '--left': hud.boss.hp / hud.boss.max } as CSSProperties}/></div>}
+    {phase === 'between' && <div className="mk-between" role="status"><b>Level {level + 1} done</b><span>Get ready for level {level + 2}</span></div>}
     {doc.view === 'eyes' && playing && <i className="mk-cross"/>}
     {touch && phase === 'playing' && <>
       {stick ? <div className="mk-stick" style={{ left: stick.x, top: stick.y }}><i style={{ transform: `translate(${stick.dx * 32}px,${stick.dy * 32}px)` }}/></div>
@@ -258,6 +310,8 @@ export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabe
       </div>
     </>}
 
+    {rounds && playing && hud && rounds.hud({ score: hud.score, won: false, gifts: hud.gifts })}
+    {waiting && <p className="mk-wait" role="status">Starting your round…</p>}
     {tip && phase === 'playing' && <p className="mk-tip" onAnimationEnd={() => hint(false)}><b>{goalText(doc)}</b>{howToPlay(doc, touch)}</p>}
     {phase === 'ready' && !auto && <div className="mk-card start" onClick={e => { if (e.target === e.currentTarget) start() }}>
       <div>
@@ -284,7 +338,8 @@ export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabe
         <h1>{end.won ? doc.goal.win === 'endless' ? 'Time!' : 'You win!' : 'Game over'}</h1>
         <strong className="mk-total">{end.score.toLocaleString('en-US')}</strong>
         <p className="mk-best">{end.fresh ? <><Trophy/>New personal best</> : <>Best {best.toLocaleString('en-US')}</>}</p>
-        <button className="mk-go" onClick={start} autoFocus><RotateCcw/>Play again</button>
+        {rounds?.result}
+        <button className="mk-go" disabled={waiting} onClick={start} autoFocus><RotateCcw/>Play again</button>
         {actions}
         <button className="mk-quiet" onClick={exit}>{exitLabel}</button>
       </div>

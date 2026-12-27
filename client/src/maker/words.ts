@@ -19,17 +19,17 @@ export const moveWords: Words<Move> = {
   left: 'Moves left', right: 'Moves right', up: 'Moves up', down: 'Moves down', march: 'Marches in rows', pop: 'Pops in and out', ball: 'Bouncing ball', race: 'Races you',
 }
 export const touchWords: Words<Touch> = {
-  none: 'Nothing', collect: 'Collected', hurt: 'Hurts you', win: 'You win', bounce: 'Bounces you', key: 'Key for locks', heal: 'Extra life', shield: 'Shield', fast: 'Speed boost', gate: 'Checkpoint', talk: 'Talks', portal: 'Teleports', push: 'Push it', solid: 'Blocks you', carry: 'Ride on it',
+  none: 'Nothing', collect: 'Collected', hurt: 'Hurts you', win: 'You win', bounce: 'Bounces you', key: 'Key for locks', heal: 'Extra life', shield: 'Shield', fast: 'Speed boost', gate: 'Checkpoint', talk: 'Talks', portal: 'Teleports', push: 'Push it', solid: 'Blocks you', carry: 'Ride on it', magnet: 'Coin magnet', double: 'Double points', big: 'Turns you giant',
 }
-export const powerWords: Notes<Power> = { none: ['None', 'Just moving'], shoot: ['Shoot', 'One shot'], spread: ['Triple shot', 'Fan of three'], slash: ['Slash', 'Up close'], dash: ['Dash', 'Burst through'], bomb: ['Bomb', 'Drop and run'] }
+export const powerWords: Notes<Power> = { none: ['None', 'Just moving'], shoot: ['Shoot', 'One shot'], spread: ['Triple shot', 'Fan of three'], slash: ['Slash', 'Up close'], dash: ['Dash', 'Burst through'], bomb: ['Bomb', 'Drop and run'], blink: ['Blink', 'Teleport ahead'], boomerang: ['Boomerang', 'Comes back to you'] }
 export const winWords: Notes<Win> = {
   reach: ['Reach the finish', 'Touch the goal'], collect: ['Collect', 'Gather things'], defeat: ['Defeat', 'Clear enemies'], score: ['Score', 'Hit a target'], survive: ['Survive', 'Beat the clock'], laps: ['Race', 'Finish your laps'], endless: ['Endless', 'Chase a high score'],
 }
 export const originWords: Words<Origin> = { top: 'the top', right: 'the right', left: 'the left', bottom: 'the bottom', edges: 'all sides', anywhere: 'anywhere' }
-export const whenWords: Words<When> = { start: 'the game starts', every: 'every few seconds', time: 'time passes', score: 'the score reaches', touch: 'the hero touches', zap: 'someone defeats', gone: 'there are no more', hurt: 'the hero gets hurt', press: 'the player taps' }
+export const whenWords: Words<When> = { start: 'the game starts', every: 'every few seconds', time: 'time passes', score: 'the score reaches', touch: 'the hero touches', zap: 'someone defeats', gone: 'there are no more', hurt: 'the hero gets hurt', press: 'the player taps', combo: 'a combo reaches', half: 'this one is half beaten:' }
 export const actWords: Words<Act> = {
   score: 'change the score', life: 'change lives', say: 'show a message', spawn: 'add', clear: 'remove every', turn: 'turn every', open: 'open all locks', flip: 'flip gravity', fast: 'speed up the hero', freeze: 'freeze everyone else', shield: 'give a shield',
-  grow: 'grow the hero', shrink: 'shrink the hero', dark: 'switch the lights', shake: 'shake the screen', home: 'send the hero home', win: 'win the game', lose: 'end the game',
+  grow: 'grow the hero', shrink: 'shrink the hero', dark: 'switch the lights', shake: 'shake the screen', home: 'send the hero home', win: 'win the game', lose: 'end the game', gift: 'give tokens', double: 'give double points', magnet: 'switch on a coin magnet',
 }
 export const tileWords = ({ side, control }: Creation): [Tile, string][] => side
   ? [['#', 'Ground'], ['=', 'Bricks'], ['b', 'Crate'], ['-', 'Ledge'], ['^', 'Spikes'], ['~', 'Liquid'], ['o', 'Spring'], ['i', 'Ice'], ...(control === 'run' ? [['h', 'Ladder'] as [Tile, string]] : []), ['l', 'Lock'], ['*', 'Plants']]

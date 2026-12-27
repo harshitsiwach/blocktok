@@ -9,8 +9,15 @@ export interface HudState {
   banner: { id: number; text: string; note?: string } | null
   hurt: number
   hit: number
+  // The number of the last hit on a weak spot.
+  crit: number
+  // Where the last hit came from, as an angle from straight ahead.
+  from: { id: number; angle: number } | null
+  feed: { id: number; text: string; tone: string }[]
   cross: boolean
   weapon: string
+  goals: { text: string; have: number; need: number }[]
+  ticket: { text: string; have: number; need: number; time: number; tone: string } | null
 }
 export interface Thumb { x: number; y: number; dx: number; dy: number }
 export interface Engine {
@@ -27,7 +34,7 @@ export interface Engine {
 export interface Stagehand { root: HTMLElement; canvas: HTMLCanvasElement; sound: Sound; touch: boolean; calm: boolean }
 export type Build = (hand: Stagehand) => Engine
 
-export const newHud = (): HudState => ({ score: 0, chips: [], combo: 0, bars: [], banner: null, hurt: 0, hit: 0, cross: false, weapon: '' })
+export const newHud = (): HudState => ({ score: 0, chips: [], combo: 0, bars: [], banner: null, hurt: 0, hit: 0, crit: 0, from: null, feed: [], cross: false, weapon: '', goals: [], ticket: null })
 export const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n))
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 export const ease = (dt: number, speed: number) => 1 - Math.exp(-dt * speed)

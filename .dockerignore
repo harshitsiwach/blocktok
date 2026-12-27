@@ -7,10 +7,11 @@
 !tsconfig.json
 !vite.config.ts
 !client/index.html
+!client/play.html
 !client/privy/package*.json
 !client/privy/tsconfig.json
-!client/privy/index.tsx
-!client/public/sw.js
+!client/privy/Session.tsx
+!client/public/*.js
 !client/public/*.png
 !client/public/*.webmanifest
 !client/src/*.ts
@@ -20,6 +21,9 @@
 !client/src/games/*.tsx
 !client/src/games/*.css
 !client/src/scene/*.ts
+!client/src/coins/*.ts
+!client/src/coins/*.tsx
+!client/src/coins/*.css
 !client/src/maker/*.ts
 !client/src/maker/*.tsx
 !client/src/maker/*.css
@@ -29,6 +33,7 @@
 !client/public/*.svg
 !client/public/*.webp
 !client/public/arcade/*.webp
+!client/public/film/*
 !client/public/stickers/*.webp
 !client/public/*-LICENSE.txt
 !shared/*.ts

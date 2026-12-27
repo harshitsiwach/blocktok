@@ -1,19 +1,30 @@
 import * as T from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { Popups } from '../maker/flat.ts'
+import { Career, type Mission } from './career.ts'
 import { clamp, ease, lerp, newHud, pick, type Build, type Engine } from './engine.ts'
 
 type Ctx = CanvasRenderingContext2D
 type Parts = [skin: number[], flesh: number[], extra: number[]]
 type Treat = 'freeze' | 'frenzy' | 'double'
-type Name = 'melon' | 'orange' | 'lemon' | 'kiwi' | 'apple' | 'dragon' | 'berry' | 'maki' | 'bomb' | Treat
+type Name = 'melon' | 'orange' | 'lemon' | 'kiwi' | 'apple' | 'dragon' | 'berry' | 'maki' | 'coco' | 'bomb' | Treat
 interface Food { size: number; juice: number; gloss: number; profile: (t: number, a: number) => [r: number, y: number]; skin: (c: Ctx) => void; flesh: (c: Ctx) => void; extra?: () => T.BufferGeometry[]; leaf?: number }
-interface Thing { name: Name; mesh: T.Mesh; parts: Parts; r: number; x: number; y: number; vx: number; vy: number; axis: T.Vector3; spin: number; depth: number; safe: number; halo?: T.Sprite; giant?: { hits: number; need: number; time: number; last: number } }
+interface Thing { name: Name; mesh: T.Mesh; parts: Parts; r: number; x: number; y: number; vx: number; vy: number; axis: T.Vector3; spin: number; depth: number; safe: number; halo?: T.Sprite; giant?: { hits: number; need: number; time: number; last: number }; gold?: boolean; cracked?: boolean; paint: T.Material[] }
 interface Splat { mesh: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>; age: number; size: number }
 
 const TAU = Math.PI * 2, G = 11.5, FOV = 42, INK = '#22130f'
 const treats: Treat[] = ['freeze', 'frenzy', 'double']
 const foods: Name[] = ['melon', 'orange', 'lemon', 'kiwi', 'apple', 'dragon', 'berry', 'maki']
+const plural: Partial<Record<Name, string>> = { melon: 'watermelons', orange: 'oranges', lemon: 'lemons', kiwi: 'kiwis', apple: 'apples', dragon: 'dragon fruits', berry: 'strawberries', maki: 'maki rolls' }
+// Blade edge and shine, one for every level.
+const blades = [['#22130f', '#fff6e2'], ['#c92a2a', '#ffe9a8'], ['#1d3563', '#a8ecff'], ['#0c5a45', '#b9ffdc'], ['#5a1f8f', '#ffc1f6'], ['#a34a12', '#fff2ac'], ['#101010', '#ff4d6d']] as const
+// Morning, late afternoon, and a festival night: the paper takes on the colour of the hour.
+const hours: [name: string, note: string, tint: number][] = [['Morning market', '', 0xffffff], ['Golden hour', 'Coconuts take two cuts', 0xffcf9a], ['Lantern night', 'The last orders', 0x8f97d6]]
+const missions: Mission[] = [
+  { id: 'fruit', text: n => `Slice ${n} foods`, start: 60, step: 60, keep: true }, { id: 'orders', text: n => `Fill ${n} orders`, start: 3, step: 3, keep: true }, { id: 'swing', text: n => `Slice ${n} in one swing`, start: 4, step: 1, most: 8 },
+  { id: 'perfect', text: n => `Cut ${n} exactly in half`, start: 12, step: 14, keep: true }, { id: 'gold', text: n => `Find ${n} golden ${n === 1 ? 'food' : 'foods'}`, start: 2, step: 2, keep: true }, { id: 'score', text: n => `Score ${n.toLocaleString('en-US')}`, start: 3000, step: 1500 },
+  { id: 'coco', text: n => `Open ${n} coconuts`, start: 5, step: 5, keep: true }, { id: 'clean', text: n => `Finish ${n} ${n === 1 ? 'round' : 'rounds'} without a bomb`, start: 1, step: 1, keep: true }, { id: 'giant', text: n => `Hit giants ${n} times`, start: 40, step: 40, keep: true },
+]
 const canvasOf = (w: number, h: number, draw: (c: Ctx) => void) => { const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h; draw(canvas.getContext('2d')!); return canvas }
 const fill = (c: Ctx, colour: string | CanvasGradient) => { c.fillStyle = colour; c.fillRect(0, 0, c.canvas.width, c.canvas.height) }
 const dots = (c: Ctx, n: number, colour: string, size: number) => { c.fillStyle = colour; for (let i = 0; i < n; i++) { c.beginPath(); c.arc(Math.random() * 256, Math.random() * 128, size * (.5 + Math.random()), 0, TAU); c.fill() } }
@@ -68,6 +79,11 @@ const larder: Record<Name, Food> = {
     size: .7, juice: 0xff8a62, gloss: .6, profile: t => t < .3 ? [t / .3 * .92, -.62] : t > .7 ? [(1 - t) / .3 * .92, .62] : [.92 + Math.sin((t - .3) / .4 * Math.PI) * .03, lerp(-.62, .62, (t - .3) / .4)],
     skin: c => { fill(c, '#16241d'); dots(c, 260, '#2d463a', 2); for (const [from, to, colour] of [[0, .13, '#ff8a5e'], [.13, .16, '#7cc34a'], [.16, .285, '#fffdf6']] as const) { c.fillStyle = colour; c.fillRect(0, from * 128, 256, (to - from) * 128 + 1); c.fillRect(0, (1 - to) * 128, 256, (to - from) * 128 + 1) } },
     flesh: c => { fill(c, '#16241d'); disc(c, .92, '#fffdf6'); for (let i = 0; i < 170; i++) { const a = Math.random() * TAU, r = 56 + Math.random() * 56; c.save(); c.translate(128 + Math.cos(a) * r, 128 + Math.sin(a) * r); c.rotate(Math.random() * 6); c.fillStyle = i % 2 ? '#ffffff' : '#e9e2d0'; c.beginPath(); c.ellipse(0, 0, 7, 3.4, 0, 0, TAU); c.fill(); c.restore() } disc(c, .42, '#ff8a5e'); c.strokeStyle = '#ffd2bd'; c.lineWidth = 4; for (const y of [-26, -6, 14, 34]) { c.beginPath(); c.moveTo(86, 128 + y); c.quadraticCurveTo(128, 112 + y, 170, 128 + y); c.stroke() } c.fillStyle = '#7cc34a'; c.fillRect(84, 74, 88, 18) },
+  },
+  coco: {
+    size: .66, juice: 0xf3f0e6, gloss: .85, profile: (t, a) => [Math.sin(a) * .98, -Math.cos(a) * 1.02 - .1 * Math.exp(-(((1 - t) / .1) ** 2))], leaf: 0x8b6236, extra: () => [new T.ConeGeometry(.22, .34, 7).translate(0, 1.16, 0)],
+    skin: c => { fill(c, '#6d4424'); for (let i = 0; i < 1300; i++) { c.strokeStyle = ['#8c5c33', '#4d2f18', '#a9794a'][i % 3]; c.lineWidth = 1.4; c.beginPath(); const x = Math.random() * 256, y = Math.random() * 128; c.moveTo(x, y); c.lineTo(x + (Math.random() - .5) * 5, y + 6 + Math.random() * 15); c.stroke() } c.fillStyle = '#2a170c'; for (const [x, y] of [[104, 116], [128, 121], [152, 116]]) { c.beginPath(); c.arc(x, y, 5, 0, TAU); c.fill() } },
+    flesh: c => { fill(c, '#4d2f18'); disc(c, .94, '#8a5a30'); disc(c, .86, radial(c, [[0, '#e8efef'], [.55, '#ffffff'], [1, '#fffaf0']])); disc(c, .5, '#dfeaf0'); disc(c, .47, radial(c, [[0, '#f4fbff'], [1, '#d5e5ee']])) },
   },
   bomb: { size: .66, juice: 0x2a2030, gloss: .22, profile: ball(1, 1), leaf: 0xc9a06a, extra: () => [new T.CylinderGeometry(.24, .28, .24, 10).translate(0, 1.02, 0), new T.TorusGeometry(.26, .05, 6, 12, 2.4).rotateZ(.5).translate(-.22, 1.2, 0)], skin: c => { fill(c, '#1c1622'); c.fillStyle = '#e2342c'; c.fillRect(0, 54, 256, 20); c.font = '900 30px sans-serif'; c.fillStyle = '#ffd23f'; for (const x of [20, 84, 148, 212]) c.fillText('!', x, 75) }, flesh: c => fill(c, '#2a2030') },
   freeze: { size: .66, juice: 0x7fe3ff, gloss: .1, profile: ball(.96, 1), skin: c => { fill(c, '#8fe4ff'); dots(c, 90, '#ffffffbb', 4); c.strokeStyle = '#ffffff'; c.lineWidth = 4; for (const x of [42, 128, 214]) for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI; c.beginPath(); c.moveTo(x - Math.cos(a) * 24, 64 - Math.sin(a) * 24); c.lineTo(x + Math.cos(a) * 24, 64 + Math.sin(a) * 24); c.stroke() } }, flesh: c => { fill(c, '#5fcff5'); disc(c, .92, radial(c, [[0, '#ffffff'], [1, '#a5ecff']])) } },
@@ -202,6 +218,12 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     skin.flipY = false
     pantry[name] = { parts, whole: shape(parts), paint: [new T.MeshStandardMaterial({ map: skin, roughness: f.gloss, side: T.DoubleSide, ...(glowing ? { emissiveMap: skin, emissive: 0xffffff, emissiveIntensity: .35 } : {}) }), new T.MeshStandardMaterial({ map: texture(canvasOf(256, 256, f.flesh)), roughness: .34 }), new T.MeshStandardMaterial({ color: f.leaf ?? 0x4a8f3c, roughness: .6, side: T.DoubleSide })] }
   }
+  const goldPaint = new T.MeshStandardMaterial({ color: 0xffc62e, roughness: .16, metalness: .95, emissive: 0x7a4300, emissiveIntensity: .55, side: T.DoubleSide })
+  // Paper lanterns rise over the last twenty seconds.
+  const lanterns = new T.InstancedMesh(new T.SphereGeometry(.42, 18, 14).scale(1, 1.18, 1), new T.MeshBasicMaterial({ map: texture(canvasOf(64, 256, c => { const g = c.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#c2381d'); g.addColorStop(.3, '#ff8a2e'); g.addColorStop(.62, '#ffd98a'); g.addColorStop(1, '#d9481f'); fill(c, g); c.fillStyle = '#7a1e1240'; for (let y = 30; y < 230; y += 17) c.fillRect(0, y, 64, 3); c.fillStyle = '#2a1712'; c.fillRect(0, 0, 64, 26); c.fillRect(0, 232, 64, 24) })) }), 14), lantern = Array.from({ length: 14 }, (_, i) => ({ x: (i * .618) % 1, y: (i * .37) % 1, s: .5 + (i * .29) % .7, z: -2.9 + (i % 4) * .25 }))
+  lanterns.frustumCulled = false
+  lanterns.count = 0
+  scene.add(lanterns)
   const burst = texture(canvasOf(256, 256, c => { c.translate(128, 128); for (let i = 0; i < 16; i++) { c.rotate(TAU / 16); c.fillStyle = '#ffffffd9'; c.beginPath(); c.moveTo(-9, -52); c.lineTo(0, -126); c.lineTo(9, -52); c.fill() } const g = c.createRadialGradient(0, 0, 40, 0, 0, 100); g.addColorStop(0, '#ffffffcc'); g.addColorStop(1, '#ffffff00'); c.fillStyle = g; c.fillRect(-128, -128, 256, 256) }))
 
   const blots = [1, 2, 3, 4].map(n => texture(blot(n))), splats: Splat[] = Array.from({ length: 30 }, () => { const mesh = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0 })); mesh.position.z = -3.2; mesh.visible = false; scene.add(mesh); return { mesh, age: 99, size: 1 } })
@@ -229,18 +251,28 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   }
 
   const engine: Engine = { hud, over: null, thumb: null, frame, begin, press: () => {}, release, resize, dispose }
-  let things: Thing[] = [], waiting: { wait: number; name: Name; x: number; vx: number; high: number }[] = [], halfW = 5, halfH = 4, px = 1, live = false, clock = 0, left = 60, gap = 1, meter = 0, fever = 0, ice = 0, twice = 0, streak = 0, best = 0, cuts = 0, banner = 0, shake = 0, stop = 0, plan: number[] = [], order: Treat[] = [], hadGiant = false, finale = false, swing = { n: 0, at: -9, x: 0, y: 0 }, slashed = 0, demoCut = 0
+  let things: Thing[] = [], waiting: { wait: number; name: Name; x: number; vx: number; high: number }[] = [], halfW = 5, halfH = 4, px = 1, live = false, clock = 0, left = 60, gap = 1, meter = 0, fever = 0, ice = 0, twice = 0, streak = 0, best = 0, cuts = 0, banner = 0, shake = 0, stop = 0, plan: number[] = [], order: Treat[] = [], hadGiant = false, finale = false, swing = { n: 0, at: -9, x: 0, y: 0 }, slashed = 0, demoCut = 0, hour = 0, night = 0, bombs = 0, ticket: { name: Name; have: number; need: number; time: number } | null = null, ticketWait = 5, given = 0
+  const career = new Career('slice', missions), hue = new T.Color()
+  const mission = (id: string, n: number, best = false) => {
+    const done = live || id === 'clean' || id === 'score' ? career.count(id, n, best) : null
+    if (!done) return
+    hud.score += 200
+    sound.effect('win')
+    say(done.up ? `Level ${career.level + 1}` : 'Mission done!', done.up ? `New blade. Every point now counts ${Math.round(career.worth * 100)}%` : done.text)
+  }
   const say = (text: string, note?: string) => { hud.banner = { id: ++banner, text, note } }
 
   function toss(name: Name, x: number, vx: number, high: number, giant?: Thing['giant']) {
-    const f = larder[name], big = giant ? 2.15 : halfW < 3.4 ? .92 : 1, mesh = new T.Mesh(pantry[name].whole, pantry[name].paint), r = f.size * big, y = -halfH - r
+    // Now and then one of them is solid gold.
+    const gold = live && !giant && foods.includes(name) && Math.random() < .035, paint = gold ? [goldPaint, pantry[name].paint[1], goldPaint] : pantry[name].paint
+    const f = larder[name], big = giant ? 2.15 : halfW < 3.4 ? .92 : 1, mesh = new T.Mesh(pantry[name].whole, paint), r = f.size * big, y = -halfH - r
     mesh.castShadow = true
     mesh.scale.setScalar(big)
     mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6)
     scene.add(mesh)
-    const t: Thing = { name, mesh, parts: pantry[name].parts, r, x, y, vx, vy: Math.sqrt(2 * G * Math.max(1, high - y)), axis: new T.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize(), spin: 1.4 + Math.random() * 2.6, depth: 0, safe: 0, giant }
-    if (treats.includes(name as Treat) || name === 'bomb') {
-      t.halo = new T.Sprite(new T.SpriteMaterial({ map: burst, color: name === 'bomb' ? 0xe2342c : f.juice, transparent: true, depthWrite: false, opacity: name === 'bomb' ? .42 : .95 }))
+    const t: Thing = { name, mesh, parts: pantry[name].parts, r, x, y, vx, vy: Math.sqrt(2 * G * Math.max(1, high - y)), axis: new T.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize(), spin: 1.4 + Math.random() * 2.6, depth: 0, safe: 0, giant, gold, paint }
+    if (treats.includes(name as Treat) || name === 'bomb' || gold) {
+      t.halo = new T.Sprite(new T.SpriteMaterial({ map: burst, color: name === 'bomb' ? 0xe2342c : gold ? 0xffb300 : f.juice, transparent: true, depthWrite: false, opacity: name === 'bomb' ? .42 : .95 }))
       t.halo.scale.setScalar(r * (name === 'bomb' ? 3.1 : 4.4))
       scene.add(t.halo)
     }
@@ -249,12 +281,14 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   }
   function drop1(t: Thing) { scene.remove(t.mesh); if (t.halo) { scene.remove(t.halo); t.halo.material.dispose() } if (t.depth) t.mesh.geometry.dispose() }
 
+  // Half of what comes up is what was ordered, so a ticket can always be filled.
+  const dish = (): Name => ticket && Math.random() < .5 ? ticket.name : hour > 0 && Math.random() < .13 ? 'coco' : pick(foods)
   function serve() {
     const t = 60 - left, hot = fever > 0, n = hot ? 3 : 1 + Math.floor(Math.random() * Math.min(4.6, 1.5 + t / 14)), way = Math.random(), wide = halfW * .74, high = () => halfH * (.22 + Math.random() * .52)
-    if (hot || (way < .22 && t > 6)) for (let i = 0; i < n; i++) { const side = Math.random() < .5 ? -1 : 1; waiting.push({ wait: i * .1, name: pick(foods), x: side * halfW * .95, vx: -side * halfW * (.5 + Math.random() * .22), high: high() }) }
-    else if (way < .5) { const y = high(), start = -(n - 1) / 2; for (let i = 0; i < n; i++) waiting.push({ wait: i * .07, name: pick(foods), x: (start + i) * Math.min(1.7, wide * 2 / Math.max(1, n)), vx: (Math.random() - .5) * .3, high: y }) }
-    else if (way < .68) { const x = (Math.random() - .5) * wide * 1.4; for (let i = 0; i < n; i++) waiting.push({ wait: i * .17, name: pick(foods), x, vx: -x * .28 + (Math.random() - .5) * .5, high: high() }) }
-    else for (let i = 0; i < n; i++) { const x = (Math.random() - .5) * wide * 2; waiting.push({ wait: i * .05, name: pick(foods), x, vx: -x * (.24 + Math.random() * .3), high: high() }) }
+    if (hot || (way < .22 && t > 6)) for (let i = 0; i < n; i++) { const side = Math.random() < .5 ? -1 : 1; waiting.push({ wait: i * .1, name: dish(), x: side * halfW * .95, vx: -side * halfW * (.5 + Math.random() * .22), high: high() }) }
+    else if (way < .5) { const y = high(), start = -(n - 1) / 2; for (let i = 0; i < n; i++) waiting.push({ wait: i * .07, name: dish(), x: (start + i) * Math.min(1.7, wide * 2 / Math.max(1, n)), vx: (Math.random() - .5) * .3, high: y }) }
+    else if (way < .68) { const x = (Math.random() - .5) * wide * 1.4; for (let i = 0; i < n; i++) waiting.push({ wait: i * .17, name: dish(), x, vx: -x * .28 + (Math.random() - .5) * .5, high: high() }) }
+    else for (let i = 0; i < n; i++) { const x = (Math.random() - .5) * wide * 2; waiting.push({ wait: i * .05, name: dish(), x, vx: -x * (.24 + Math.random() * .3), high: high() }) }
     if (!hot && t > 7 && Math.random() < .2 + t * .005) { const x = (Math.random() - .5) * wide * 2; waiting.push({ wait: .1 + Math.random() * .3, name: 'bomb', x, vx: -x * .4, high: high() }) }
     gap = hot ? .34 : lerp(1.5, .82, t / 60) + n * .13
   }
@@ -262,7 +296,8 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   function begin() {
     clear()
     Object.assign(hud, newHud())
-    left = 60; gap = .5; meter = fever = ice = twice = streak = best = cuts = 0; hadGiant = finale = false; engine.over = null; stop = shake = 0; swing = { n: 0, at: -9, x: 0, y: 0 }
+    left = 60; gap = .5; meter = fever = ice = twice = streak = best = cuts = 0; hadGiant = finale = false; engine.over = null; stop = shake = 0; swing = { n: 0, at: -9, x: 0, y: 0 }; hour = bombs = given = 0; ticket = null; ticketWait = 3.5
+    career.start()
     plan = [48, 36, 21, 10]
     order = [...treats, pick(treats)].sort(() => Math.random() - .5)
     live = true
@@ -270,7 +305,7 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   }
   function clear() { things.forEach(drop1); things = []; waiting = []; popups.list = []; splats.forEach(s => { s.age = 99; s.mesh.visible = false }) }
   function release() { strokes.clear() }
-  function gain(n: number, x: number, y: number, big = false) { const worth = n * hud.combo * (twice > 0 ? 2 : 1); hud.score += worth; if (live) popups.add(x, y, `+${worth}`, false, big ? '#ff8f5a' : '#ffe27a') }
+  function gain(n: number, x: number, y: number, big = false) { const worth = Math.round(n * hud.combo * (twice > 0 ? 2 : 1) * career.worth); hud.score += worth; if (live) popups.add(x, y, `+${worth}`, false, big ? '#ff8f5a' : '#ffe27a') }
 
   function part(t: Thing, dx: number, dy: number, offset: number) {
     // The cut plane contains the swipe and the line of sight.
@@ -282,14 +317,14 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       for (const list of [parts[0], parts[1]]) for (let j = 0; j < list.length; j += 8) { c.x += list[j]; c.y += list[j + 1]; c.z += list[j + 2] }
       c.divideScalar(count)
       for (const list of parts) for (let j = 0; j < list.length; j += 8) { list[j] -= c.x; list[j + 1] -= c.y; list[j + 2] -= c.z }
-      const g = shape(parts), mesh = new T.Mesh(g, pantry[t.name].paint), side = i ? -1 : 1
+      const g = shape(parts), mesh = new T.Mesh(g, t.paint), side = i ? -1 : 1
       g.computeBoundingSphere()
       mesh.quaternion.copy(t.mesh.quaternion)
       mesh.scale.copy(t.mesh.scale)
       mesh.castShadow = true
       scene.add(mesh)
       c.multiplyScalar(k).applyQuaternion(mesh.quaternion)
-      things.push({ name: t.name, mesh, parts, r: g.boundingSphere!.radius * k, x: t.x + c.x, y: t.y + c.y, vx: t.vx * .7 + n.x * side * 2.1 + way.x * 1.1, vy: Math.max(t.vy * .5, -1) + n.y * side * 2.1 + way.y * 1.1 + 1.5, axis: way, spin: side * (3.4 + Math.random() * 2.6), depth: t.depth + 1, safe: .2 })
+      things.push({ name: t.name, mesh, parts, r: g.boundingSphere!.radius * k, x: t.x + c.x, y: t.y + c.y, vx: t.vx * .7 + n.x * side * 2.1 + way.x * 1.1, vy: Math.max(t.vy * .5, -1) + n.y * side * 2.1 + way.y * 1.1 + 1.5, axis: way, spin: side * (3.4 + Math.random() * 2.6), depth: t.depth + 1, safe: .2, paint: t.paint })
     })
   }
 
@@ -301,6 +336,7 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       giant.last = clock
       giant.hits++
       cuts++
+      mission('giant', 1)
       shake = Math.max(shake, .22)
       splash(t.x + (Math.random() - .5) * t.r, t.y + (Math.random() - .5) * t.r, .9, f.juice, 12, dx, dy)
       gain(5, t.x + (Math.random() - .5) * t.r * 1.4, t.y + t.r * .7)
@@ -311,6 +347,7 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     }
     if (t.name === 'bomb') {
       hud.hurt++
+      bombs++
       shake = 1
       streak = 0
       meter = 0
@@ -325,7 +362,21 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       swing.n = 0
       return remove(t)
     }
-    part(t, dx, dy, offset)
+    if (t.name === 'coco' && !t.depth && !t.cracked) {
+      // The first cut only cracks the shell and knocks it back up.
+      t.cracked = true
+      t.safe = .16
+      t.vy = Math.max(t.vy, 2) + 2.6
+      t.vx *= .5
+      t.spin *= 2.4
+      splash(t.x, t.y, .8, 0x8b6236, 12, dx, dy)
+      if (live) gain(5, t.x, t.y)
+      shake = Math.max(shake, .14)
+      sound.tone(240, .08, .3, 'square', 110)
+      return sound.effect('break')
+    }
+    const perfect = !t.depth && Math.abs(offset) < .13
+    part(t, dx, dy, perfect ? 0 : offset)
     remove(t)
     splash(t.x, t.y, t.r * (t.depth ? .8 : 1.35), f.juice, t.depth ? 8 : 18, dx, dy)
     sound.hiss(.1, .28, 900 + Math.random() * 900)
@@ -334,8 +385,21 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     cuts++
     if (t.depth) { hud.score += 3 * hud.combo * (twice > 0 ? 2 : 1); return }
     streak++
+    mission('fruit', 1)
+    if (t.name === 'coco') mission('coco', 1)
+    if (perfect) { popups.add(t.x, t.y + 1, 'Perfect', false, '#7dffb0'); sound.tone(1300, .09, .08, 'triangle', 1900); mission('perfect', 1) }
+    if (t.gold) { gain(100, t.x, t.y + .6, true); say('Golden!', back(2)); sound.effect('heal'); mission('gold', 1) }
+    if (ticket?.name === t.name && ++ticket.have >= ticket.need) {
+      const { need } = ticket
+      ticket = null
+      ticketWait = 2.4
+      gain(40 * need, t.x, t.y + 1.2, true)
+      say('Order up!', back(3))
+      sound.effect('gate')
+      mission('orders', 1)
+    }
     hud.combo = Math.min(5, 1 + Math.floor(streak / 14))
-    gain(10, t.x, t.y)
+    gain(perfect ? 20 : 10, t.x, t.y)
     if (!fever && (meter += .055) >= 1) rage()
     if (clock - swing.at > .3) swing.n = 0
     swing = { n: swing.n + 1, at: clock, x: t.x, y: t.y }
@@ -344,6 +408,8 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     if (t.name === 'frenzy') rage()
     if (t.name === 'double') { twice = 8; say('Double points!'); sound.effect('heal') }
   }
+  // Good play buys time, but a round always ends.
+  function back(n: number) { const add = Math.min(n, 18 - given); given += add; left = Math.min(60, left + add); return add > 0 ? `${add} seconds back` : undefined }
   function rage() { fever = 6; meter = 1; gap = 0; say('Frenzy!', 'Slice everything'); sound.effect('fast') }
   function pop(t: Thing) {
     const f = larder[t.name]
@@ -396,7 +462,7 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     for (const s of strokes.values()) {
       const p = s.points.filter(a => now - a.t < .17)
       if (p.length < 2) continue
-      for (const [colour, wide] of [[fever > 0 ? '#e2342c' : INK, 1], ['#fff6e2', .42]] as const) {
+      for (const [colour, wide] of [[fever > 0 ? '#e2342c' : blades[career.level % blades.length][0], 1], [blades[career.level % blades.length][1], .42]] as const) {
         const a: [number, number][] = [], b: [number, number][] = []
         p.forEach((q, i) => { const o = p[Math.min(p.length - 1, i + 1)], u = p[Math.max(0, i - 1)], size = Math.hypot(o.x - u.x, o.y - u.y) || 1, t = i / (p.length - 1), r = thick * wide * Math.sin(Math.min(1, t * 1.12) * Math.PI * .84) * (1 - (now - q.t) / .3); a.push([q.x - (o.y - u.y) / size * r, q.y + (o.x - u.x) / size * r]); b.unshift([q.x + (o.y - u.y) / size * r, q.y - (o.x - u.x) / size * r]) })
         ink.fillStyle = colour
@@ -427,7 +493,11 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       twice = Math.max(0, twice - dt)
       if (fever > 0) { fever = Math.max(0, fever - dt); meter = fever / 6 }
       if (!finale) {
-        const giant = things.some(t => t.giant)
+        const giant = things.some(t => t.giant), now = left > 40 ? 0 : left > 20 ? 1 : 2
+        if (now > hour) { hour = now; say(hours[now][0], hours[now][1]); sound.effect('gate') }
+        // One order at a time. Missing it costs nothing, a new one comes in.
+        if (ticket) { if (!giant && (ticket.time -= dt) <= 0) { ticket = null; ticketWait = 1.6 } }
+        else if (!giant && fever <= 0 && left > 4 && (ticketWait -= dt) <= 0) { ticket = { name: pick(foods), have: 0, need: 2 + Math.floor(Math.random() * (hour + 1.99)), time: 11 }; sound.tone(660, .12, .08, 'triangle', 990) }
         if (!giant) left = Math.max(0, left - dt * (ice > 0 ? .5 : 1))
         if (plan.length && left < plan[0]) { plan.shift(); const x = (Math.random() - .5) * halfW; toss(order.pop() ?? 'frenzy', x, -x * .4, halfH * .6) }
         if (!hadGiant && left < 30) { hadGiant = true; waiting = []; toss('melon', 0, 0, .3, { hits: 0, need: 12, time: 4.4, last: -1 }); say('Giant melon!', 'Slash it again and again') }
@@ -435,7 +505,7 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
         if (left <= 0) { finale = true; waiting = []; for (const t of [...things]) if (t.name === 'bomb') remove(t); toss('dragon', 0, 0, .3, { hits: 0, need: 60, time: 3.4, last: -1 }); say('Last bite!', 'Slash like crazy'); sound.effect('gate') }
       }
       if (swing.n >= 2 && clock - swing.at > .3) {
-        if (swing.n >= 3) { const bonus = swing.n * 10; best = Math.max(best, swing.n); gain(bonus, swing.x, swing.y + .7, true); say(`${swing.n} slice combo!`, swing.n > 5 ? 'Legendary' : swing.n > 4 ? 'Amazing' : undefined); sound.effect('lap') }
+        if (swing.n >= 3) { const bonus = swing.n * 10; best = Math.max(best, swing.n); mission('swing', swing.n, true); gain(bonus, swing.x, swing.y + .7, true); say(`${swing.n} slice combo!`, swing.n > 5 ? 'Legendary' : swing.n > 4 ? 'Amazing' : undefined); sound.effect('lap') }
         swing.n = 0
       }
     } else if (demo && (gap -= dt) <= 0) { gap = .55; const x = (Math.random() - .5) * halfW * 1.3; toss(pick(foods), x, -x * .3, halfH * (.25 + Math.random() * .5)) }
@@ -449,7 +519,7 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
         t.giant.time -= dt
         t.mesh.scale.setScalar(2.15 * (1 + Math.max(0, .12 - (clock - t.giant.last)) * .7))
         if (t.giant.time <= 0) { if (finale) pop(t); else { t.giant = undefined; t.vy = 1 } }
-        if (finale && !things.some(o => o.giant)) { engine.over = { won: true, reason: `${cuts} cuts${best > 2 ? `, best combo ${best}` : ''}` }; live = false; sound.effect('win') }
+        if (finale && !things.some(o => o.giant)) { if (!bombs) mission('clean', 1); mission('score', hud.score, true); career.save(); engine.over = { won: true, reason: `${cuts} cuts${best > 2 ? `, best combo ${best}` : ''}` }; live = false; ticket = null; sound.effect('win') }
       } else {
         t.vy -= G * step
         t.x += t.vx * step
@@ -488,6 +558,16 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     for (const s of splats) if (s.mesh.visible) { s.age += dt; const t = Math.min(1, s.age / .13); s.mesh.scale.set(s.size * (1 - (1 - t) ** 3), s.size * (1 - (1 - t) ** 3) * (1 + Math.min(.16, s.age * .03)), 1); s.mesh.material.opacity = .82 * clamp((4.6 - s.age) / 2.4, 0, 1); if (s.age > 4.6) s.mesh.visible = false }
     petal.forEach((p, i) => { p.y -= dt * .055 * p.s; p.x += dt * .022 * p.s; if (p.y < -.1) { p.y = 1.1; p.x = Math.random() * 1.2 - .3 } petals.setMatrixAt(i, m4.compose(v1.set((p.x * 2 - 1) * halfW * 1.3 + Math.sin(clock + p.a) * .3, (p.y * 2 - 1) * halfH * 1.2, p.z), q1.setFromEuler(new T.Euler(clock * p.s + p.a, p.a, clock * .8 * p.s)), v2.setScalar(p.s))) })
     petals.instanceMatrix.needsUpdate = true
+    // The light follows the hour, and lanterns rise once it is dark.
+    ;(paper.material as T.MeshBasicMaterial).color.lerp(hue.setHex(hours[hour][2]), ease(dt, 1.2))
+    for (const m of seas) (m.material as T.MeshBasicMaterial).color.copy((paper.material as T.MeshBasicMaterial).color)
+    night = lerp(night, hour === 2 ? 1 : 0, ease(dt, .9))
+    lamp.intensity = 2.3 - night * .5
+    lanterns.count = night > .02 ? lantern.length : 0
+    if (lanterns.count) {
+      lantern.forEach((l, i) => { l.y = (l.y + dt * .022 * l.s) % 1.2; lanterns.setMatrixAt(i, m4.compose(v1.set((l.x * 2 - 1) * halfW * 1.15 + Math.sin(clock * .7 + i) * .2, (l.y * 2.4 - 1.3) * halfH, l.z), q1.identity(), v2.setScalar(l.s * Math.min(1, night * 1.4)))) })
+      lanterns.instanceMatrix.needsUpdate = true
+    }
     petals.visible = !calm
     seas.forEach((m, i) => { const map = (m.material as T.MeshBasicMaterial).map!; map.offset.x = clock * (i ? .012 : -.008) + (i ? .3 : 0); m.position.y = m.userData.y + Math.sin(clock * (i ? 1.1 : .8)) * .06 })
   }
@@ -507,6 +587,8 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       hud.chips = [{ icon: 'time', text: `${Math.ceil(left)}s`, low: left <= 10 }]
       if (twice > 0) hud.chips.push({ icon: 'bolt', text: 'x2' })
       if (ice > 0) hud.chips.push({ icon: 'shield', text: `${Math.ceil(ice)}s` })
+      hud.goals = career.shown
+      hud.ticket = ticket && !engine.over ? { text: `${ticket.need} ${plural[ticket.name]}`, have: ticket.have, need: ticket.need, time: Math.round(ticket.time / 11 * 40) / 40, tone: `#${larder[ticket.name].juice.toString(16).padStart(6, '0')}` } : null
       hud.bars = [{ label: fever > 0 ? 'Frenzy!' : 'Frenzy', value: Math.round(meter * 40) / 40, tone: fever > 0 ? '#ff9f1c' : '#e2342c' }]
     }
     renderer.render(scene, camera)

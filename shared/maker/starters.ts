@@ -1,5 +1,5 @@
 import { randomSource } from '../flight.ts'
-import { CHUNK, newHero, newThing, readCreation, type Creation, type Hero, type Scene, type Style, type Thing } from './doc.ts'
+import { CHUNK, colours, newHero, newThing, readCreation, type Creation, type Hero, type Scene, type Style, type Thing } from './doc.ts'
 
 type Look = Creation['look']
 type Level = Pick<Creation, 'w' | 'h' | 'map' | 'start' | 'places'>
@@ -118,6 +118,36 @@ const street: string[][] = [
   [...sky(4), '......A.....', '............', '......C.....', '............', '............', '############', '############'],
   [...sky(5), '.....AAA....', '............', '............', '.....^^^....', '############', '############'],
 ]
+const temple: string[][] = [
+  [...sky(8), '..@.........', '############', '############'],
+  [...sky(5), '............', '...AAAAAA...', '............', '............', '############', '############'],
+  [...sky(5), '.....AAA....', '............', '............', '......B.....', '############', '############'],
+  [...sky(4), '.....GG.....', '...------...', '............', '..AAAA......', '........C...', '############', '############'],
+  [...sky(5), '.....D......', '............', '............', '...A.A.A.A..', '############', '############'],
+  [...sky(5), '....AAAA....', '............', '............', '............', '####....####', '####....####'],
+  [...sky(5), '......E.....', '............', '............', '..B......B..', '############', '############'],
+  [...sky(3), '.......AAA..', '............', '......====..', '..AA........', '..===.......', '.........B..', '############', '############'],
+  [...sky(5), '......F.....', '............', '............', '..AAA...AAA.', '############', '############'],
+  [...sky(5), '...A....A...', '............', '............', '...B....C...', '############', '############'],
+]
+const greens: string[][] = [
+  [
+        '######################', '#.........#..........#', '#.@.......#....B.....#', '#.........#..........#', '#......B..#....###...#', '######....#....#-#...#', '#----#.........#-#.A.#',
+        '#----#....C....#-#...#', '#----#.........###...#', '#..............B.....#', '#....................#', '######################',
+  ],
+  [
+        '################', '#..............#', '#.A......B.....#', '#..............#', '#######....#####', '#.....#....#---#', '#..B..#.C..#---#', '#..........#---#', '#.....#....#####', '#######........#', '#..........B...#', '#.....i........#', '#.@...i........#', '#..............#', '################',
+  ],
+  [
+    '####################', '#..................#', '#.@....#....#....A.#', '#......#.B..#......#', '#......#....#......#', '#..B...#....#...B..#', '#......#....#......#', '#...........#......#', '#......#...........#', '#......#..C.#......#', '####################',
+  ],
+  [
+    '##############', '#............#', '#.A........B.#', '#............#', '######..######', '~~~~~#..#~~~~~', '~~~~~#..#~~~~~', '~~~~~#..#~~~~~', '######..######', '#............#', '#..B..C......#', '#............#', '#......@.....#', '##############',
+  ],
+  [
+    '################', '#..............#', '#.@..B.........#', '#..............#', '###########....#', '#..............#', '#..B....C......#', '#..............#', '#....###########', '#..............#', '#.......---..A.#', '#.......---....#', '################',
+  ],
+]
 const pillar = (from: number, to: number, at = 6) => Array.from({ length: 14 }, (_, y) => y === 13 ? '#'.repeat(12) : [...'............'].map((c, x) => (x === at || x === at + 1) && (y < from || y > to) ? '=' : x === at + 3 && y === (from + to) >> 1 ? 'A' : c).join(''))
 const tunnel = (floor: string, roof: string, middle: Record<number, string> = {}) => Array.from({ length: 10 }, (_, y) => y === 0 || y === 9 ? '############' : y === 1 ? roof : y === 8 ? floor : middle[y] ?? '............')
 
@@ -130,7 +160,7 @@ export interface Starter {
 }
 type Draft = Partial<Creation> & Pick<Creation, 'title' | 'about' | 'control' | 'look' | 'hero'>
 const build = (draft: Draft, level: Level): Creation => readCreation({
-  v: 1, view: 'flat', side: false, music: 'happy', goal: { win: 'endless', n: 0, time: 0 }, loop: 0, things: [], waves: [], rules: [], pixels: [], ...draft, ...level,
+  v: 1, view: 'flat', side: false, music: 'happy', goal: { win: 'endless', n: 0, time: 0 }, loop: 0, things: [], waves: [], rules: [], pixels: [], combo: false, more: [], ...draft, ...level,
 })
 
 export const starters: Starter[] = [
@@ -261,17 +291,12 @@ export const starters: Starter[] = [
   {
     id: 'golf', name: 'Mini golf', type: 'Sports', pitch: 'Pull back, let go, sink the ball.',
     make: seed => {
-      const wide = randomSource(seed)() < .5
+      const green = greens[Math.floor(randomSource(seed)() * greens.length)]
       return build({
-        title: 'Putt Paradise', about: 'Drag back from the ball and release. Six shots.', control: 'aim', view: '3d', music: 'chill', look: look('toy', 'court', '#5fbf6a', '#c98a5a'), hero: hero('baseball', { size: .7, jump: 6, gravity: 4, lives: 6 }),
+        title: 'Putt Paradise', about: 'Drag back from the ball and release. Eight shots a hole.', control: 'aim', view: '3d', music: 'chill', look: look('toy', 'court', '#5fbf6a', '#c98a5a'), hero: hero('baseball', { size: .7, jump: 6, gravity: 4, lives: 8 }),
         goal: { win: 'reach', n: 0, time: 0 },
         things: [thing('Hole', 'hole', { touch: 'win', size: 1.1, points: 100 }), thing('Star', 'star', { size: .8, points: 50 }), thing('Bumper', 'eightball', { touch: 'solid', move: 'circle', speed: 4, size: 1 })],
-      }, sketch(wide ? [
-        '######################', '#.........#..........#', '#.@.......#....B.....#', '#.........#..........#', '#......B..#....###...#', '######....#....#-#...#', '#----#.........#-#.A.#',
-        '#----#....C....#-#...#', '#----#.........###...#', '#..............B.....#', '#....................#', '######################',
-      ] : [
-        '################', '#..............#', '#.A......B.....#', '#..............#', '#######....#####', '#.....#....#---#', '#..B..#.C..#---#', '#..........#---#', '#.....#....#####', '#######........#', '#..........B...#', '#.....i........#', '#.@...i........#', '#..............#', '################',
-      ]))
+      }, sketch(green))
     },
   },
   {
@@ -329,6 +354,28 @@ export const starters: Starter[] = [
     ))),
   },
   {
+    id: 'boss', name: 'Boss battle', type: 'Boss fight', pitch: 'One arena, one huge enemy, and a boomerang.',
+    make: seed => {
+      const rand = randomSource(seed), high = 6 + Math.floor(rand() * 2), wide = 4 + Math.floor(rand() * 2), rows = Array.from({ length: 14 }, (_, y) => [...(y > 11 ? '#'.repeat(26) : '.'.repeat(26))])
+      for (const [from, y, n] of [[2, high + 2, wide], [24 - wide, high + 2, wide], [11, high - 1, 4]]) for (let i = 0; i < n; i++) rows[y][from + i] = '-'
+      rows[11][3] = '@'; rows[8][20] = 'A'; rows[high + 1][3] = 'C'; rows[high + 1][22] = 'C'; rows[high - 2][12] = 'D'
+      return build({
+        title: 'Dragon Drop', about: 'Throw your boomerang. Watch for the second half.', control: 'run', music: 'epic', look: look('toy', 'lava', '#5b3346', '#ff8a4c', { weather: 'embers' }), hero: hero('ninja', { jumps: 2, speed: 6, lives: 5, power: 'boomerang', shot: 'boomerang', rate: 7 }), goal: { win: 'defeat', n: 0, time: 0 }, combo: true,
+        things: [thing('Dragon', 'dragon', { move: 'bounce', speed: 3, touch: 'hurt', hp: 24, shoots: 3, size: 2.8, points: 1000, float: true }), thing('Bat', 'bat', { move: 'chase', speed: 3, touch: 'hurt', hp: 1, stomp: true, points: 40, float: true, size: .9 }),
+          thing('Heart', 'heart', { touch: 'heal', size: .8, float: true }), thing('Mushroom', 'mushroom', { touch: 'big', size: .9 })],
+        rules: [{ when: 'start', thing: 0, n: 0, then: [act({ do: 'say', text: 'It is awake!' }), act({ do: 'shake' })] }, { when: 'every', thing: 0, n: 7, then: [act({ do: 'spawn', thing: 1, n: 1 })] }, { when: 'half', thing: 0, n: 0, then: [act({ do: 'say', text: 'Now it is angry' }), act({ do: 'spawn', thing: 1, n: 3 }), act({ do: 'spawn', thing: 2, n: 1 })] }],
+      }, sketch(rows.map(row => row.join(''))))
+    },
+  },
+  {
+    id: 'rush', name: 'Treasure run', type: 'Endless runner', pitch: 'A 3D dash with magnets, giants and golden streaks.',
+    make: () => build({
+      title: 'Temple Dash', about: 'Tap to jump. Chain the coins to multiply your score.', control: 'dash', view: '3d', loop: 2, music: 'epic', look: look('toy', 'desert', '#e2b063', '#c2703f'), hero: hero('cowboy', { speed: 6, jump: 5, gravity: 6, jumps: 2, lives: 3 }), combo: true,
+      things: [thing('Coin', 'coin', { size: .8, points: 10 }), thing('Cactus', 'cactus', { size: 1.1, touch: 'hurt', points: 20 }), thing('Scorpion', 'scorpion', { move: 'left', speed: 2, touch: 'hurt', hp: 1, points: 40, size: .9, stomp: true }), thing('Magnet', 'magnet', { touch: 'magnet', size: .9, points: 20 }),
+        thing('Double', 'bolt', { touch: 'double', size: .9, points: 20 }), thing('Mushroom', 'mushroom', { touch: 'big', size: .9, points: 20 }), thing('Ruby', 'gem', { size: .9, points: 50 })],
+    }, sketch(beside(...temple))),
+  },
+  {
     id: 'blank-side', name: 'Blank side view', type: 'Empty', pitch: 'A flat floor and your imagination.',
     make: () => build({ title: 'My game', about: '', control: 'run', look: look('toy', 'sky', '#67c26a', '#c98a5a'), hero: hero('robot'), things: [thing('Coin', 'coin', { size: .8 }), thing('Flag', 'redflag', { touch: 'win', size: 1.6, points: 100 })], goal: { win: 'reach', n: 0, time: 0 } },
       sketch([...Array<string>(11).fill('.'.repeat(36)), `..@${'.'.repeat(29)}B...`, '#'.repeat(36), '#'.repeat(36)])),
@@ -347,15 +394,11 @@ export const skaterPixels = [
 ].join('')
 
 const heroes = ['fox', 'cat', 'dog', 'panda', 'frog', 'bear', 'rabbit', 'monkey', 'lion', 'unicorn', 'penguin', 'chick', 'owl', 'robot', 'alien', 'ninja', 'astronaut', 'superhero', 'mage', 'cowboy', 'cool', 'ghost', 'trex', 'turtle', 'snail', 'burger', 'pumpkin']
-const worlds: Record<Scene, [ground: string, block: string]> = {
-  meadow: ['#5cc154', '#d98a4e'], desert: ['#e8b96a', '#b5673c'], snow: ['#d7ebf7', '#6f8fb3'], city: ['#4a5bff', '#ff4fd8'], space: ['#3b3f8f', '#36e4ff'], sea: ['#2f8fb5', '#ffb55c'],
-  candy: ['#ff9ccb', '#b46bff'], cave: ['#5a6388', '#8a6248'], lava: ['#4a2b3f', '#ff6b3d'], spooky: ['#54447c', '#86466a'], sky: ['#7cc46a', '#f08a5d'], court: ['#5fbf6a', '#c98a5a'],
-}
-export const colours = worlds
+export { colours }
 
 export function remix(base: Creation, seed: number): Creation {
   const rand = randomSource(seed), pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)]
-  const scene = pick(Object.keys(worlds) as Scene[]), [ground, block] = worlds[scene], style = pick(['toy', 'pixel', 'neon', 'paper', 'ink', 'lcd'] as const)
+  const scene = pick(Object.keys(colours) as Scene[]), [ground, block] = colours[scene], style = pick(['toy', 'pixel', 'neon', 'paper', 'ink', 'lcd'] as const)
   const music = pick(['happy', 'hype', 'chill', 'spooky', 'retro', 'epic', 'funky'] as const)
   return { ...base, music, hero: { ...base.hero, art: base.control === 'slide' && base.things.some(t => t.move === 'ball') ? base.hero.art : pick(heroes) }, look: { ...base.look, scene, ground, block, style, dark: rand() < .12 && !base.side, weather: pick(['none', 'none', 'rain', 'snow', 'leaves', 'stars', 'petals'] as const) } }
 }

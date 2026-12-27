@@ -32,7 +32,7 @@ test('review is unsigned, checks funds and sends the reviewed SOL transaction on
     assert.equal(decoded.toPubkey.toBase58(),to)
     assert.equal(decoded.lamports,10000000n)
     return new Uint8Array(64)
-  },mock)
+  },async bytes=>bytes,mock)
   await assert.rejects(wallet.quote(to,'0.1'),/Insufficient/)
   await assert.rejects(wallet.quote(to,'0.000000001'),/New wallets/)
   const q=await wallet.quote(to,'0.01')

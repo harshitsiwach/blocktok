@@ -13,20 +13,22 @@ interface Game { mood: Mood; keys: string[]; touch: string[]; lock?: boolean; st
 export const arcadeGames: Record<ArcadeId, Game> = {
   strike: {
     mood: 'hype', lock: true, stick: true, load: () => import('./strike.ts').then(m => m.strike),
-    keys: ['WASD to move, mouse to aim and fire', 'Space to double jump, Shift to dash', '1, 2, 3 or scroll to swap weapons'], touch: ['Left thumb moves, right thumb aims', 'You fire automatically when on target'],
-    buttons: [{ id: 'swap', label: 'Swap' }, { id: 'dash', label: 'Dash' }, { id: 'jump', label: 'Jump' }, { id: 'fire', label: 'Fire', big: true }],
+    keys: ['WASD to move, mouse to aim and fire', 'Space to double jump, Shift to dash, F to throw a grenade', '1, 2, 3 or scroll to swap weapons', 'Hit the glowing spots for double damage'], touch: ['Left thumb moves, right thumb aims', 'You fire automatically when on target', 'Glowing spots take double damage'],
+    buttons: [{ id: 'swap', label: 'Swap' }, { id: 'blast', label: 'Boom' }, { id: 'dash', label: 'Dash' }, { id: 'jump', label: 'Jump' }, { id: 'fire', label: 'Fire', big: true }],
   },
   powder: {
     mood: 'funky', load: () => import('./powder.ts').then(m => m.powder), stick: true,
-    keys: ['A and D to carve, hold Space to load a jump', 'In the air: A/D spin, W/S flip, Shift grabs', 'Land straight or you wipe out'], touch: ['Left thumb carves. Hold Jump, then let go', 'In the air, swipe right thumb to spin and flip'],
+    keys: ['A and D to carve, hold Space to load a jump', 'In the air: A/D spin, W/S flip, Shift grabs', 'Land straight or you wipe out. Finish missions to level up'], touch: ['Left thumb carves. Hold Jump, then let go', 'In the air, swipe right thumb to spin and flip', 'Finish missions to climb in rider level'],
     buttons: [{ id: 'grab', label: 'Grab' }, { id: 'jump', label: 'Jump', big: true }],
   },
   slice: {
     mood: 'epic', load: () => import('./slice.ts').then(m => m.slice),
-    keys: ['Swing the mouse through the food', 'Three or more in one swing is a combo', 'Glowing treats are power-ups'], touch: ['Swipe through the food', 'Three or more in one swipe is a combo', 'Glowing treats are power-ups'], buttons: [],
+    keys: ['Swing the mouse through the food', 'Three or more in one swing is a combo', 'Fill the orders to win back time'], touch: ['Swipe through the food', 'Three or more in one swipe is a combo', 'Fill the orders to win back time'], buttons: [],
   },
 }
 const icons: Record<Icon, ReactNode> = { heart: <Heart fill="currentColor"/>, bolt: <Zap fill="currentColor"/>, coin: <CircleDollarSign/>, flag: <Flag/>, time: <Clock3/>, shield: <Shield fill="currentColor"/>, skull: <Skull/>, speed: <Gauge/> }
+
+const Goals = ({ list }: { list: HudState['goals'] }) => list.length ? <ul className="ar-goals" aria-label="Missions">{list.map(g => <li key={g.text} className={g.have >= g.need ? 'done' : ''}><b>{g.text}</b><span>{Math.min(g.have, g.need).toLocaleString('en-US')}/{g.need.toLocaleString('en-US')}</span></li>)}</ul> : null
 
 type Phase = 'loading' | 'ready' | 'playing' | 'paused' | 'ending' | 'over' | 'failed'
 interface Props { id: ArcadeId; best?: number; auto?: boolean; exit: () => void; exitLabel?: string; onResult?: (result: Result) => void; actions?: ReactNode }
@@ -141,12 +143,15 @@ export function Frame({ id, best = 0, auto, exit, exitLabel = 'Back to games', o
     {hud && playing && <>
       {hud.hurt > 0 && <i className="mk-ouch" key={`h${hud.hurt}`}/>}
       {hud.cross && <i className="ar-cross"/>}
-      {hud.hit > 0 && hud.cross && <i className="ar-hit" key={`x${hud.hit}`}/>}
+      {hud.hit > 0 && hud.cross && <i className={`ar-hit ${hud.crit === hud.hit ? 'crit' : ''}`} key={`x${hud.hit}`}/>}
+      {hud.from && <i className="ar-from" key={`f${hud.from.id}`} style={{ rotate: `${hud.from.angle}deg` }}/>}
+      {hud.feed.length > 0 && <div className="ar-feed" aria-hidden="true">{hud.feed.map(line => <b key={line.id} style={{ color: line.tone }}>{line.text}</b>)}</div>}
       {hud.banner && <div className="ar-banner" key={`b${hud.banner.id}`}><b>{hud.banner.text}</b>{hud.banner.note && <small>{hud.banner.note}</small>}</div>}
     </>}
     {hud && phase !== 'loading' && phase !== 'ready' && phase !== 'failed' && <div className="mk-hud">
       <div className="ar-left">
         <div className="mk-chips">{hud.chips.map(chip => <span key={chip.icon} data-icon={chip.icon} className={chip.low ? 'low' : ''}>{icons[chip.icon]}{chip.text}</span>)}</div>
+        {phase !== 'over' && <Goals list={hud.goals}/>}
         {hud.bars.map(bar => <div className="ar-bar" key={bar.label}><small>{bar.label}</small><i><b style={{ width: `${bar.value * 100}%`, background: bar.tone }}/></i></div>)}
       </div>
       <div className="mk-score"><strong key={hud.score}>{hud.score.toLocaleString('en-US')}</strong>{hud.combo > 1 && <em key={hud.combo}>{hud.combo}x</em>}</div>
@@ -155,6 +160,7 @@ export function Frame({ id, best = 0, auto, exit, exitLabel = 'Back to games', o
         <button aria-label="Pause" onClick={pause}><Pause fill="currentColor"/></button>
       </div>
     </div>}
+    {hud?.ticket && playing && <div className="ar-ticket" role="status"><i style={{ background: hud.ticket.tone }}/><p><b>{hud.ticket.text}</b><span><em style={{ width: `${hud.ticket.time * 100}%` }}/></span></p><strong key={hud.ticket.have}>{hud.ticket.have}/{hud.ticket.need}</strong></div>}
     {hud?.weapon && playing && <div className="ar-weapon">{hud.weapon}</div>}
     {touch && phase === 'playing' && <>
       {thumb ? <div className="mk-stick" style={{ left: thumb.x, top: thumb.y }}><i style={{ transform: `translate(${thumb.dx * 32}px,${thumb.dy * 32}px)` }}/></div> : game.stick && <div className="mk-stick idle"><i/></div>}
@@ -180,6 +186,7 @@ export function Frame({ id, best = 0, auto, exit, exitLabel = 'Back to games', o
       <h1>{end.won ? 'Time is up!' : 'Game over'}</h1>
       <strong className="mk-total">{end.score.toLocaleString('en-US')}</strong>
       <p className="mk-best">{end.fresh ? <><Trophy/>New personal best</> : <>Best {best.toLocaleString('en-US')}</>}</p>
+      {hud && <Goals list={hud.goals}/>}
       <button className="mk-go" onClick={start} autoFocus><RotateCcw/>Play again</button>
       {actions}
       <button className="mk-quiet" onClick={exit}>{exitLabel}</button>

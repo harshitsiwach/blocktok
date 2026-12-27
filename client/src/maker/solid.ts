@@ -64,6 +64,7 @@ export class SolidView implements View {
   private yaw = 0
   private kick = 0
   private squash = 1
+  private far = 15
   private settled = false
   private quality = 1
   private slow = 0
@@ -484,7 +485,11 @@ export class SolidView implements View {
         far = Math.max(across, down) * 1.04 + (doc.side ? 1 : doc.h * .22)
         this.at(doc.w / 2, doc.h / 2 + (insets.bottom - insets.top) / this.h * doc.h * .5, 0, goal)
       } else {
-        const lead = doc.loop || doc.control === 'dash' ? (tall ? 2.6 : 5) : doc.side ? h.dir * 1.4 : h.vx * .2, clampTo = (n: number, size: number, m: number) => Math.max(Math.min(m, size / 2), Math.min(Math.max(size - m, size / 2), n))
+        const boss = doc.loop || this.options.still ? null : world.boss
+        // Step back until the boss fits in the picture too.
+        if (boss) { far = Math.min(far * 1.9, Math.max(far, (Math.abs(boss.y - h.y) + boss.size + 5) / 2 / half, (Math.abs(boss.x - h.x) + boss.size + 5) / 2 / half / camera.aspect)); this.far += (far - this.far) * k } else this.far += (far - this.far) * k
+        far = this.settled ? this.far : this.far = far
+        const lead = boss ? (boss.x - h.x) / 2 : doc.loop || doc.control === 'dash' ? (tall ? 2.6 : 5) : doc.side ? h.dir * 1.4 : h.vx * .2, clampTo = (n: number, size: number, m: number) => Math.max(Math.min(m, size / 2), Math.min(Math.max(size - m, size / 2), n))
         const gx = doc.loop ? h.x + lead : clampTo(h.x + lead, doc.w, tall ? 4.6 : doc.side ? 9 : 8), gy = doc.side ? clampTo(h.y - .8, doc.h + 1 + insets.bottom / this.h * 2 * half * far, half * far * .9) : clampTo(h.y + h.vy * .15 - (doc.control === 'step' ? 1.6 : 0), doc.h, 5)
         this.at(gx, gy, 0, goal)
       }

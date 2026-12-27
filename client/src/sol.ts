@@ -37,10 +37,14 @@ export type WalletPort={
   quote:(to:string,amount:string)=>Promise<Quote>
   send:(quote:Quote)=>Promise<string>
   status:(signature:string)=>Promise<'confirmed'|'failed'|'pending'>
+  // Signs without sending. The server checks the result and passes it on.
+  approve:(transaction:string,action:string)=>Promise<string>
 }
 export const explorer=(signature:string)=>'https://explorer.solana.com/tx/'+encodeURIComponent(signature)+'?cluster='+cluster
 
-export function solWallet(address:string,signAndSend:(bytes:Uint8Array)=>Promise<Uint8Array>,connection=rpc):WalletPort {
+const toBytes=(text:string)=>Uint8Array.from(atob(text),c=>c.charCodeAt(0))
+const toText=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes))
+export function solWallet(address:string,signAndSend:(bytes:Uint8Array)=>Promise<Uint8Array>,sign:(bytes:Uint8Array,action:string)=>Promise<Uint8Array>,connection=rpc):WalletPort {
   const from=new PublicKey(address)
   async function balance(){
     const value=await connection.getBalance(from)
@@ -49,6 +53,7 @@ export function solWallet(address:string,signAndSend:(bytes:Uint8Array)=>Promise
   }
   return {
     address,balance,
+    approve:async(transaction,action)=>toText(await sign(toBytes(transaction),action).catch(()=>{throw Error('Nothing was signed, so nothing changed.')})),
     async quote(input,value){
       const to=recipientAddress(input,address)
       const amount=parseSOL(value)

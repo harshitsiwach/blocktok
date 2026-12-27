@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Eraser, Hand, Maximize, Minus, PersonStanding, Plus, Shuffle, Sparkles } from 'lucide-react'
 import { CHUNK, LIMITS, loops, type Creation, type Tile } from '../../../shared/maker/doc.ts'
 import { World } from '../../../shared/maker/engine.ts'
@@ -45,9 +45,10 @@ interface Props {
   change: (next: Creation, stroke?: string) => void
   shuffle?: () => void
   addThing: () => void
+  levels?: ReactNode
 }
 
-export function Stage({ doc, brush, setBrush, change, shuffle, addThing }: Props) {
+export function Stage({ doc, brush, setBrush, change, shuffle, addThing, levels }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null), view = useRef<FlatView | null>(null)
   const latest = useRef({ doc, brush, change })
   latest.current = { doc, brush, change }
@@ -175,6 +176,7 @@ export function Stage({ doc, brush, setBrush, change, shuffle, addThing }: Props
   return <div className="mk-stage">
     <div className="mk-field">
       <canvas ref={canvas} aria-label="Level editor. Pick something below, then draw." style={{ cursor: brush.kind === 'pan' ? 'grab' : 'crosshair' } as CSSProperties}/>
+      {levels}
       {hint && <p className="mk-hint"><Sparkles/>Pick a block or character, then draw on the level.</p>}
       <div className="mk-zoom">
         <button aria-label="Zoom in" onClick={() => zoom(1.25)}><Plus/></button>

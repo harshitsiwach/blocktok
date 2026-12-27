@@ -27,7 +27,8 @@ function verifiedWallet(proof:string,sub:string,sid:string){
   if(verify(null,postMessage(sub,sid,address),key,bs58.decode(sig)))return address
 }
 
-export async function identity(token:string,loadKeys=keys,proof=''):Promise<string|undefined>{
+interface Claims{sub:string;sid:string;linked_accounts?:string|{type:string;chain_type?:string;wallet_client_type?:string;address?:string}[]}
+async function claimsOf(token:string,loadKeys:typeof keys):Promise<Claims|undefined>{
   if(!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token))return
   const [header,body,signature]=token.split('.')
   const parse=(s:string)=>JSON.parse(Buffer.from(s,'base64url').toString())
@@ -40,10 +41,30 @@ export async function identity(token:string,loadKeys=keys,proof=''):Promise<stri
     const claims=parse(body),now=Date.now()/1000
     if(claims.iss!=='privy.io'||claims.aud!==appId||!claims.sub?.startsWith('did:privy:')||
       !Number.isFinite(claims.exp)||claims.exp<=now||claims.nbf>now||claims.iat>now+60)return
+    return claims
+  }catch{return}
+}
+
+// A wallet from outside, like Phantom, proven to belong to whoever holds this session. It never replaces who they are.
+export async function proven(token:string,loadKeys=keys,proof=''):Promise<string|undefined>{
+  const claims=proof?await claimsOf(token,loadKeys):undefined
+  try{return claims&&verifiedWallet(proof,claims.sub,claims.sid)}catch{return}
+}
+
+// Which login this is, whatever wallets it holds.
+export const personOf=async(token:string,loadKeys=keys)=>(await claimsOf(token,loadKeys))?.sub
+
+// Someone is signed in, though nothing yet shows which wallet is theirs. Enough for reading.
+export const signedIn=async(token:string,loadKeys=keys)=>!!await claimsOf(token,loadKeys)
+
+export async function identity(token:string,loadKeys=keys,proof=''):Promise<string|undefined>{
+  const claims=await claimsOf(token,loadKeys)
+  if(!claims)return
+  try{
     if(proof && !claims.linked_accounts)return verifiedWallet(proof,claims.sub,claims.sid)
     const raw=claims.linked_accounts
     const accounts=typeof raw==='string'?JSON.parse(raw):raw
-    for(const a of accounts){
+    for(const a of accounts??[]){
       if(a.type==='wallet'&&a.chain_type==='solana'&&a.wallet_client_type==='privy'&&
         typeof a.address==='string'&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a.address))return a.address
     }

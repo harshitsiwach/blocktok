@@ -1,13 +1,13 @@
 import express from 'express'
 import {rateLimit} from 'express-rate-limit'
 import {DatabaseSync} from 'node:sqlite'
-import {identity} from './identity.ts'
+import {identity,signedIn} from './identity.ts'
 
 type Action='latest'|'random'|'mine'|'one'|'post'|'like'|'unlike'
 type Input={action:Action,actor:string,content:string,target:number|null,cursor:number|null}
-type Store=(params:Input)=>Promise<unknown[]>
+export type PostStore=(params:Input)=>Promise<unknown[]>
 
-export function localPosts(db:DatabaseSync):Store{
+export function localPosts(db:DatabaseSync):PostStore{
   db.exec(`CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY,author TEXT,body TEXT,created TEXT);
     CREATE TABLE IF NOT EXISTS likes(post INTEGER REFERENCES posts(id),actor TEXT,PRIMARY KEY(post,actor));`)
   return async({action,actor,content,target,cursor})=>{
@@ -21,7 +21,7 @@ export function localPosts(db:DatabaseSync):Store{
   }
 }
 
-export function supabasePosts(url:string,key:string):Store{
+export function supabasePosts(url:string,key:string):PostStore{
   if(!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(url)||!key.startsWith('sb_secret_'))throw Error('Check Supabase URL and server secret key')
   return async params=>{
     const res=await fetch(new URL('/rest/v1/rpc/blocktok_posts',url),{method:'POST',redirect:'error',
@@ -31,28 +31,34 @@ export function supabasePosts(url:string,key:string):Store{
   }
 }
 
-export function postsRouter(store?:Store,authenticate=identity){
+const wallet=(value:unknown)=>typeof value==='string'&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value)?value:''
+
+export function postsRouter(store?:PostStore,authenticate=identity,session=signedIn){
   const router=express.Router()
   router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next()})
   router.use(rateLimit({windowMs:60000,limit:120}),express.json({limit:'4kb'}))
   router.use(async(req,res,next)=>{
-    const actor=await authenticate(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1]??'',undefined,req.get('X-Post-Proof'))
-    if(!actor)return res.status(401).json({error:'Reconnect your Privy wallet to use posts.'})
+    const token=req.headers.authorization?.match(/^Bearer (.+)$/)?.[1]??''
+    const actor=await authenticate(token,undefined,req.get('X-Post-Proof'))
+    // Reading needs a signed-in session. Writing also needs proof of the wallet.
+    if(!actor&&!(req.method==='GET'&&await session(token)))return res.status(401).json({error:'Reconnect your Privy wallet to use posts.'})
     if(!store)return res.status(503).json({error:'Posts are awaiting database setup.'})
-    res.locals.actor=actor
+    res.locals.actor=actor??''
     next()
   })
   const run=(action?:Action):express.RequestHandler=>async(req,res)=>{
     const mode=action??(req.query.feed==='mine'?'mine':req.query.feed==='random'?'random':'latest')
+    const actor:string=res.locals.actor||(mode==='mine'?wallet(req.query.author):'')
+    if(mode==='mine'&&!actor)return res.sendStatus(400)
     const content=mode==='post'&&typeof req.body?.text==='string'?req.body.text.trim():''
     const target=req.params.id===undefined?null:Number(req.params.id)
     const cursor=action||req.query.before===undefined?null:Number(req.query.before)
     if((mode==='post'&&(!content||content.length>280||content.includes('\0')))||
        [target,cursor].some(v=>v!==null&&(!Number.isSafeInteger(v)||v<1)))return res.sendStatus(400)
     try{
-      const rows=await store!({action:mode,actor:res.locals.actor,content,target,cursor})
+      const rows=await store!({action:mode,actor,content,target,cursor})
       if(action&&!rows.length)return res.sendStatus(404)
-      res.json({items:rows.slice(0,20),more:rows.length>20&&mode!=='random'})
+      res.json({items:rows.slice(0,20).map(row=>res.locals.actor?row:{...row as object,liked:false}),more:rows.length>20&&mode!=='random'})
     }catch{res.status(503).json({error:'Posts are temporarily unavailable.'})}
   }
   router.get('/',run())

@@ -1,7 +1,7 @@
 import type { Thing } from './doc.ts'
 import { BOMB, FOESHOT, rest, topSpeed, wrapAngle, type Body, type Input, type World } from './engine.ts'
 
-const wants = (t: Thing) => ['collect', 'key', 'heal', 'shield', 'fast'].includes(t.touch)
+const wants = (t: Thing) => ['collect', 'key', 'heal', 'shield', 'fast', 'magnet', 'double', 'big'].includes(t.touch)
 
 // Plays a creation well enough to demo it on covers and to prove a level works in tests.
 export function pilot(w: World): Input {
@@ -129,8 +129,10 @@ export function pilot(w: World): Input {
       const lift = .55 + w.rand() * .5, power = Math.min(1, .45 + d / 22 + w.rand() * .2)
       input.launch = [Math.sign(dx) * Math.cos(lift) * power, -Math.sin(lift) * power]
     } else {
-      const [tx, ty] = w.downhill(w.field(Math.floor(at.x), Math.floor(at.y)), h, d < 4 ? 9 : 5), ex = tx - h.x || dx, ey = ty - h.y || dy, r = Math.hypot(ex, ey) || 1
-      const power = Math.min(1, .3 + r / 14)
+      // Like a person putting: aim at the furthest point along the way that can be reached in a straight line.
+      const way = w.field(Math.floor(at.x), Math.floor(at.y)), clear = ([tx, ty]: [number, number]) => { const d = Math.hypot(tx - h.x, ty - h.y) || 1, nx = -(ty - h.y) / d * .4, ny = (tx - h.x) / d * .4; for (let t = .3; t < d; t += .3) for (const side of [-1, 1]) { const x = Math.floor(h.x + (tx - h.x) * t / d + nx * side), y = Math.floor(h.y + (ty - h.y) * t / d + ny * side); if (w.solid(x, y) || w.tile(x, y) === '~') return false } return true }
+      const [tx, ty] = [20, 17, 14, 12, 10, 8, 6, 5, 4].map(n => w.downhill(way, h, n)).find(clear) ?? w.downhill(way, h, 3), ex = tx - h.x || dx, ey = ty - h.y || dy, r = Math.hypot(ex, ey) || 1, home = Math.hypot(tx - at.x, ty - at.y) < 1
+      const power = Math.min(1, home ? .3 + r / 14 : (r * (.5 + w.doc.hero.gravity * .12) + 1.2 + w.rand() * .6) / (5 + w.doc.hero.jump * 1.9))
       input.launch = [ex / r * power, ey / r * power]
     }
   } else if (w.tick % 16 === 0) {
