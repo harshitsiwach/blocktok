@@ -47,9 +47,11 @@ export function Frame({ id, best = 0, auto, exit, exitLabel = 'Back to games', o
   useEffect(() => {
     let alive = true, frame = 0, engine: Engine | null = null
     const state = live.current, el = root.current!, sound = state.sound = new Sound(game.mood, preference('muted')), observer = new ResizeObserver(() => engine?.resize())
-    void game.load().then(build => {
+    void game.load().then(async build => {
       if (!alive) return
       engine = state.engine = build({ root: el, canvas: canvas.current!, sound, touch, calm: matchMedia('(prefers-reduced-motion: reduce)').matches })
+      await engine.ready?.()
+      if (!alive) return
       observer.observe(el)
       go('ready')
       let last = performance.now(), beat = 0, shown = '', ending = 0

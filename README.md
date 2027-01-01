@@ -26,6 +26,16 @@ The first three have missions and levels that stay on the device. Each level unl
 
 Best scores are kept in the browser and are not verified. Scores in games with a token are, see below.
 
+## How the games look
+
+Every game is a Three.js scene standing in the same storm, drawn by one small kit in [client/src/storm](client/src/storm). The sky is the light: it is painted on the graphics card, and every surface, the sea, the rain and the mist read from it. Materials are baked when a game opens, from short recipes, so there are no texture files to download. Games made in the maker get all of it by themselves, in any of the six art styles.
+
+- None of it touches the rules. Scenery never draws on the luck a round uses, and a flat game is filmed through a long lens, so everything stays exactly where you would tap it.
+- It holds 60 frames a second. Opening a game ends with a short speed test that picks how sharply to draw. After that [Pace](client/src/storm/finish.ts) draws less when frames come late, and sharpens again when there is room.
+- Without a usable graphics card, the flat games and the 3D maker games are painted in 2D instead. Rift Strike, Powder Rush and Blade Frenzy always need 3D.
+
+`node art/looks/capture.mjs` plays every game with the same seed and inputs and photographs it, with the look held back at any of its nine layers. It can also compare two versions of the code move by move, or time the frames. `node art/looks/page.mjs` turns the pictures into one page of before and after.
+
 ## The game maker
 
 **Make my first game** asks four questions and hands over a finished game. Or pick a starting type, or press **Surprise me**, then change anything:

@@ -24,6 +24,8 @@ export interface Engine {
   readonly hud: HudState
   over: { won: boolean; reason: string } | null
   thumb: Thumb | null
+  // Prepares the graphics card, so a round never starts with a stutter.
+  ready?: () => Promise<unknown>
   frame: (dt: number, phase: 'demo' | 'live' | 'still') => void
   begin: () => void
   press: (id: string, down: boolean) => void

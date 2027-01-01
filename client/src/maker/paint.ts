@@ -97,7 +97,7 @@ function cloud(b: Brush, x: number, y: number, s: number, colour: string) {
   b.shape(p, colour)
 }
 
-function far(b: Brush, scene: Scene, w: number, h: number, rand: () => number, c1: string, c2: string) {
+function far(b: Brush, scene: Scene, w: number, h: number, rand: () => number, c1: string, c2: string, sun: boolean) {
   const spots = (n: number) => Array.from({ length: n }, (_, i) => (i + .2 + rand() * .6) * w / n)
   switch (scene) {
     case 'meadow': case 'snow':
@@ -106,14 +106,14 @@ function far(b: Brush, scene: Scene, w: number, h: number, rand: () => number, c
       b.shape(ridge(rand, w, h, h * .8, h * .2, 150), c1, true)
       break
     case 'desert':
-      b.glow(w * .7, h * .42, 210, '#fff3b0cc')
-      b.dot(w * .7, h * .42, 58, '#fff0a8')
+      if (sun) b.glow(w * .7, h * .42, 210, '#fff3b0cc')
+      if (sun) b.dot(w * .7, h * .42, 58, '#fff0a8')
       for (const x of spots(4)) { const s = 60 + rand() * 70, y = h * .8, t = h * (.16 + rand() * .2); b.shape([[x - s, y + 60], [x - s * .8, y - t], [x - s * .2, y - t * 1.08], [x + s * .7, y - t], [x + s, y + 60]], c1) }
       b.shape(ridge(rand, w, h, h * .86, h * .09, 190), mix(c1, c2, .5), true)
       break
     case 'city':
-      b.glow(w * .25, h * .26, 170, '#ffd9f088')
-      b.dot(w * .25, h * .26, 40, '#ffe9f6')
+      if (sun) b.glow(w * .25, h * .26, 170, '#ffd9f088')
+      if (sun) b.dot(w * .25, h * .26, 40, '#ffe9f6')
       for (let x = -20; x < w; x += 58 + rand() * 40) { const t = h * (.2 + rand() * .4), bw = 46 + rand() * 40; b.shape(box(x, h - t - 40, bw, t + 80), c1); for (let y = h - t - 24; y < h - 50; y += 22) for (let i = 9; i < bw - 10; i += 14) if (rand() < .4) b.shape(box(x + i, y, 6, 9), rand() < .7 ? '#ffd76e' : '#7ef0ff') }
       break
     case 'space':
@@ -143,12 +143,12 @@ function far(b: Brush, scene: Scene, w: number, h: number, rand: () => number, c
       b.shape(ridge(rand, w, h, h * .86, h * .15, 90), mix(c1, c2, .6))
       break
     case 'spooky':
-      b.glow(w * .68, h * .3, 230, '#fff2c088'); b.dot(w * .68, h * .3, 66, '#fff4cf')
+      if (sun) { b.glow(w * .68, h * .3, 230, '#fff2c088'); b.dot(w * .68, h * .3, 66, '#fff4cf') }
       b.shape(ridge(rand, w, h, h * .84, h * .2, 160), c1, true)
       for (const [x, t] of [[w * .22, 150], [w * .26, 210], [w * .3, 130]]) { b.shape(box(x, h * .84 - t, 40, t + 60), c2); b.shape([[x - 7, h * .84 - t], [x + 20, h * .84 - t - 56], [x + 47, h * .84 - t]], c2); b.shape(box(x + 15, h * .84 - t + 26, 10, 16, 4), '#ffc94d') }
       break
     case 'sky':
-      b.glow(w * .8, h * .2, 220, '#fffbd0aa'); b.dot(w * .8, h * .2, 46, '#fff6b0')
+      if (sun) { b.glow(w * .8, h * .2, 220, '#fffbd0aa'); b.dot(w * .8, h * .2, 46, '#fff6b0') }
       for (const x of spots(6)) cloud(b, x, h * (.2 + rand() * .6), 42 + rand() * 44, c1)
       break
     case 'court':
@@ -196,8 +196,9 @@ function near(b: Brush, scene: Scene, w: number, h: number, rand: () => number, 
 
 export interface Backdrop { sky: HTMLCanvasElement; far: HTMLCanvasElement; near: HTMLCanvasElement; crisp: boolean }
 const backdrops = new Map<string, Backdrop>()
-export function backdrop({ style, scene, ground }: Look): Backdrop {
-  const key = `${style}|${scene}|${style === 'lcd' ? ground : ''}`
+// A real storm has a sun of its own, so `sun` leaves the painted one out.
+export function backdrop({ style, scene, ground }: Look, sun = true): Backdrop {
+  const key = `${style}|${scene}|${style === 'lcd' ? ground : ''}|${sun}`
   let found = backdrops.get(key)
   if (found) return found
   const crisp = style === 'pixel' || style === 'lcd', w = 1200, h = 600, scale = crisp ? .25 : 1
@@ -231,7 +232,7 @@ export function backdrop({ style, scene, ground }: Look): Backdrop {
       if (style === 'paper') for (let i = 0; i < 700; i++) { c.fillStyle = i % 2 ? '#ffffff12' : '#00000009'; c.fillRect(rand() * w, rand() * h, 1 + rand() * 30, 1) }
       if (style === 'neon') { c.strokeStyle = css(rgb(low), .2); c.lineWidth = 1.5; for (let i = 0; i < 26; i++) { c.beginPath(); c.moveTo(0, h * .55 + i * i * 1.1); c.lineTo(w, h * .55 + i * i * 1.1); c.stroke() } }
     }, true),
-    far: layer(b => far(b, scene, w, h, rand, a, b2)),
+    far: layer(b => far(b, scene, w, h, rand, a, b2, sun)),
     near: layer(b => near(b, scene, w, h, rand, b2)),
   }
   if (backdrops.size > 12) backdrops.clear()

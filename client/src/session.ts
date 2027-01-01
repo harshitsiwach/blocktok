@@ -28,6 +28,8 @@ export class Session {
   damage = 0
   refresh = () => {}
   draw?: (dt: number) => void
+  // Set while a scene is still being built, so nobody loses time to a loading screen.
+  waiting = false
   cursor = -1
   aim = 0
   aiming = false
@@ -141,6 +143,7 @@ export class Session {
   }
 
   frame(dt: number) {
+    if (this.waiting) return
     if (this.phase === 'results' || this.phase === 'paused') return
     this.damage = Math.max(0, this.damage - dt)
     if ((this.flashTime -= dt) <= 0) this.flash = ''

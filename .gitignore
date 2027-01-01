@@ -8,3 +8,4 @@ data/
 *.log
 __pycache__/
 art/film/out/
+art/looks/out/

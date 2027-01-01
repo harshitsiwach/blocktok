@@ -1,14 +1,13 @@
 import * as T from 'three'
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { look } from '../storm/air.ts'
+import type { Palette } from '../storm/sky.ts'
+import { Storm } from '../storm/storm.ts'
 import { clamp, ease, lerp, newHud, Pad, pick, turn, type Build, type Engine } from './engine.ts'
 import { Career } from './career.ts'
-import { armory, boonCard, boons, missions, numbers, sectors, type Boon } from './strikeKit.ts'
+import { buildArena, forge, type Block } from './strikeArena.ts'
+import { armory, boonCard, boons, missions, numbers, sectors, type Boon, type Sector } from './strikeKit.ts'
 
 type Kind = 'skimmer' | 'crawler' | 'lancer' | 'bruiser' | 'warden' | 'burster' | 'guard'
-interface Block { x: number; z: number; w: number; d: number; h: number }
 interface Foe {
   kind: Kind; root: T.Group; body: T.MeshStandardMaterial; parts: T.Object3D[]; x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; hp: number; full: number
   flash: number; gun: number; seed: number; side: number; age: number; charge: number; aim: T.Vector3; bite: number; beam?: T.Mesh; shield?: T.Mesh; burn: number
@@ -37,86 +36,67 @@ const pads = [[10.5, 0], [-10.5, 0], [0, 10.5], [0, -10.5]] as const
 // The glowing part of each enemy, in its own space. Hits there count double.
 const weak: Record<Kind, [y: number, z: number, r: number]> = { skimmer: [0, .46, .3], crawler: [.1, .43, .27], lancer: [.34, .34, .32], bruiser: [.23, .98, .52], warden: [.4, 1.7, .85], burster: [0, 0, 0], guard: [.12, -.5, .42] }
 
-function panelTexture(seed: number, base: string, line: string) {
-  const canvas = document.createElement('canvas'), c = canvas.getContext('2d')!
-  canvas.width = canvas.height = 256
-  c.fillStyle = base
-  c.fillRect(0, 0, 256, 256)
-  let n = seed
-  const r = () => (n = (n * 16807) % 2147483647) / 2147483647
-  for (let i = 0; i < 26; i++) { c.fillStyle = r() < .5 ? '#ffffff0a' : '#00000024'; const s = 32 * (1 + Math.floor(r() * 3)); c.fillRect(Math.floor(r() * 8) * 32, Math.floor(r() * 8) * 32, s, 32 * (1 + Math.floor(r() * 2))) }
-  c.strokeStyle = '#00000066'
-  c.lineWidth = 3
-  for (let i = 0; i <= 4; i++) { c.beginPath(); c.moveTo(i * 64, 0); c.lineTo(i * 64, 256); c.moveTo(0, i * 64); c.lineTo(256, i * 64); c.stroke() }
-  c.strokeStyle = line
-  c.lineWidth = 2
-  c.strokeRect(1, 1, 254, 254)
-  for (let i = 0; i < 9; i++) { c.fillStyle = line; c.fillRect(Math.floor(r() * 8) * 32 + 12, Math.floor(r() * 8) * 32 + 12, 8, 3) }
-  const t = new T.CanvasTexture(canvas)
-  t.wrapS = t.wrapT = T.RepeatWrapping
-  t.colorSpace = T.SRGBColorSpace
-  t.anisotropy = 4
-  return t
+// The sky each part of the rift had before the storm, kept for the gaps in the clouds.
+const clear = `vec3 clearSky(vec3 d){ float y = d.y; vec3 c = mix(uLow, uMid, smoothstep(-.02,.26,y)); c = mix(c, uHigh, smoothstep(.2,.75,y)); float a = distance(d,uSunAt), disc = smoothstep(.285,.28,a), band = step(.18, fract((d.y - .2) * 26.));
+  if (uCover <= 0.) { c = mix(c, mix(uSunTint, uLit, clamp((d.y+.03)*2.3,0.,1.)), disc * mix(1., band, smoothstep(.3,.02,d.y))); c += uSunTint * .2 * smoothstep(.8,.25,a); } return c; }`
+const grey = new T.Color(), shade = new T.Color()
+// Its storm: the same hue, closed over, with the light breaking through low behind it.
+const stormOf = (s: Sector): Palette => !look.sky ? { low: s.low, mid: s.mid, high: s.high, sun: s.sunTop, dark: 0, lit: s.sunLow, under: s.fog, stars: 1 } : {
+  low: shade.setHex(s.low).lerp(grey.setHex(s.sunLow), .22).getHex(), mid: s.mid, high: s.high, sun: shade.setHex(s.sunTop).lerp(grey.setHex(0xffa060), .5).getHex(),
+  dark: shade.setHex(s.mid).multiplyScalar(.2).getHex(), lit: shade.setHex(s.mid).lerp(grey.setHex(s.light), .42).multiplyScalar(.8).getHex(), under: shade.setHex(s.fog).multiplyScalar(.8).getHex(), flash: s.light, cover: .8, power: 1.25, gap: 1.15,
 }
 
 export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
-  renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.12
+  const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance' })
+  renderer.shadowMap.enabled = !touch
+  renderer.shadowMap.type = T.PCFShadowMap
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(80, 1, .05, 400), hud = newHud(), pad = new Pad(root, { lock: !touch })
   scene.fog = new T.FogExp2(0x1a1140, .0165)
   scene.background = new T.Color(0x140c33)
   scene.add(camera)
   const v1 = new T.Vector3(), v2 = new T.Vector3(), v3 = new T.Vector3(), q = new T.Quaternion(), m4 = new T.Matrix4(), tint = new T.Color(), up = new T.Vector3(0, 1, 0), forward = new T.Vector3()
 
-  // Sky, light and arena
-  const mood = { low: new T.Color(sectors[0].low), mid: new T.Color(sectors[0].mid), high: new T.Color(sectors[0].high), sunTop: new T.Color(sectors[0].sunTop), sunLow: new T.Color(sectors[0].sunLow), fog: new T.Color(sectors[0].fog), light: new T.Color(sectors[0].light), floor: new T.Color(sectors[0].floor) }
-  const dome = new T.Mesh(new T.SphereGeometry(300, 32, 18), new T.ShaderMaterial({
-    side: T.BackSide, depthWrite: false, fog: false, uniforms: { low: { value: mood.low }, mid: { value: mood.mid }, high: { value: mood.high }, sunTop: { value: mood.sunTop }, sunLow: { value: mood.sunLow } },
-    vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: `uniform vec3 low, mid, high, sunTop, sunLow; varying vec3 p; float h(vec2 v){ return fract(sin(dot(v,vec2(12.9898,78.233)))*43758.5453); }
-      void main(){ vec3 d = normalize(p); float y = d.y; vec3 c = mix(low, mid, smoothstep(-.02,.26,y)); c = mix(c, high, smoothstep(.2,.75,y));
-      vec3 s = normalize(vec3(.35,.2,-1.)); float a = distance(d,s); float disc = smoothstep(.285,.28,a); float band = step(.18, fract((d.y - .2) * 26.)) ; c = mix(c, mix(sunTop, sunLow, clamp((d.y+.03)*2.3,0.,1.)), disc * mix(1., band, smoothstep(.3,.02,d.y))); c += sunTop * .2 * smoothstep(.8,.25,a);
-      vec2 g = floor(vec2(atan(d.z,d.x)*120., y*150.)); c += step(.9965,h(g)) * smoothstep(.15,.5,y) * (.6+.4*h(g+3.)); gl_FragColor = vec4(c,1.); }`,
-  }))
-  const dawn = new T.HemisphereLight(0xb7a4ff, 0x2a1a52, 1.5)
-  scene.add(dome, dawn)
-  const sun = new T.DirectionalLight(0xffa98a, 2)
+  // The storm, and the platform standing in it
+  const storm = new Storm(renderer, scene, {
+    palette: stormOf(sectors[0]), clear, sunAt: [.35, .2, -1], film: true, touch, calm, mist: [.0062, .055, -3], rain: { amount: 1, area: 34, fall: [2.2, -21, 1.2] },
+    // The storm has put the deck a few centimetres under water. Past the railing the sea gets deep, and its waves tower over it.
+    sea: {
+      level: .05, deep: 0x0a1a34, shallow: 0x2f86a6, glow: 0x68bcd8, size: 11, length: 1.1, frothy: 1.3, flood: true,
+      bed: 'float d = max(abs(p.x), abs(p.y)); return d < 27.85 ? -.05 : d < 31. ? -1.2 : -1.2 - (d - 31.) * .8;', shelter: 'float d = max(abs(p.x), abs(p.y)); return .004 + .02 * smoothstep(27., 30., d) + .976 * smoothstep(31., 92., d);',
+    }, grade: { exposure: 1.18, contrast: 1.1, colour: 1.1, shadows: [.95, .97, 1.12], lights: [1.06, 1, .95], edge: .34, bloom: .62, from: .9, was: .1 },
+  })
+  const mood = { fog: new T.Color(sectors[0].fog), light: new T.Color(sectors[0].light), floor: new T.Color(sectors[0].floor), sun: new T.Color(sectors[0].sunTop) }, plain = look.sky ? 0 : 1
+  const dawn = new T.HemisphereLight(0xb7a4ff, 0x2a1a52, plain ? 1.5 : .3)
+  scene.add(dawn)
+  const sun = new T.DirectionalLight(0xffa98a, plain ? 2 : 1.5)
   sun.position.set(12, 16, -34)
+  sun.castShadow = !touch
+  sun.shadow.mapSize.set(2048, 2048)
+  Object.assign(sun.shadow.camera, { left: -36, right: 36, top: 30, bottom: -30, near: 4, far: 90 })
+  sun.shadow.normalBias = .05
+  storm.air.uKeyAt.value.copy(sun.position).normalize()
   const flare = new T.PointLight(0x6fe9ff, 0, 15, 1.6)
   scene.add(sun, flare)
-  const floorMap = panelTexture(7, '#1d1f45', '#5b6cff')
-  floorMap.repeat.set(9, 9)
-  const floor = new T.Mesh(new T.PlaneGeometry(HALF * 2 + 8, HALF * 2 + 8), new T.MeshStandardMaterial({ map: floorMap, roughness: .74, metalness: .1, emissive: 0x2a36b8, emissiveMap: floorMap, emissiveIntensity: .5 }))
-  floor.rotation.x = -Math.PI / 2
-  scene.add(floor)
-  const edgePaint = new T.LineBasicMaterial({ color: 0x59e8ff, transparent: true, opacity: .95 }), warmEdge = new T.LineBasicMaterial({ color: 0xff4f9e, transparent: true, opacity: .95 })
-  layout.forEach((b, i) => {
-    const map = panelTexture(31 + i * 7, i % 3 ? '#2b2a5e' : '#3b2458', '#8f7bff')
-    map.repeat.set(Math.max(1, Math.round(b.w / 3)), Math.max(1, Math.round(b.h / 2)))
-    const box = new T.BoxGeometry(b.w, b.h, b.d), mesh = new T.Mesh(box, new T.MeshStandardMaterial({ map, roughness: .55, metalness: .2, emissive: 0x6a68d8, emissiveMap: map, emissiveIntensity: .75 })), rim = new T.LineSegments(new T.EdgesGeometry(box), b.h > 2.2 ? warmEdge : edgePaint)
-    mesh.position.set(b.x, b.h / 2, b.z)
-    rim.position.copy(mesh.position)
-    rim.scale.setScalar(1.003)
-    scene.add(mesh, rim)
-  })
-  const wallPaint = new T.ShaderMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, uniforms: { t: { value: 0 }, near: { value: new T.Vector3() } },
+  const arena = buildArena(storm, layout, pads, HALF), foundry = forge(storm, stats)
+  scene.add(arena.root)
+  storm.light({ at: [0, 5.9, 0], tint: 0xff9a4a, power: 520, reach: 52, haze: .012 })
+  const wallPaint = new T.ShaderMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, uniforms: { t: { value: 0 }, near: { value: new T.Vector3() }, far: { value: plain ? .28 : .05 } },
     vertexShader: 'varying vec3 w; varying vec2 u; void main(){ u = uv; vec4 p = modelMatrix * vec4(position,1.); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
-    fragmentShader: 'uniform float t; uniform vec3 near; varying vec3 w; varying vec2 u; void main(){ vec2 g = abs(fract(vec2((w.x+w.z)*.5, w.y*.5 - t*.12)) - .5); float l = smoothstep(.46,.5,max(g.x,g.y)); float close = smoothstep(9.,1.,distance(w,near)); float a = (1.-u.y) * .28 + l * (.12 + close * .8); gl_FragColor = vec4(mix(vec3(.35,.4,1.), vec3(1.,.35,.65), u.y) , a * (1.-u.y)); }' })
+    fragmentShader: 'uniform float t, far; uniform vec3 near; varying vec3 w; varying vec2 u; void main(){ vec2 g = abs(fract(vec2((w.x+w.z)*.5, w.y*.5 - t*.12)) - .5); float l = smoothstep(.46,.5,max(g.x,g.y)); float close = smoothstep(9.,1.,distance(w,near)); float a = (1.-u.y) * far + l * (far * .42 + close * .8); gl_FragColor = vec4(mix(vec3(.35,.4,1.), vec3(1.,.35,.65), u.y) , a * (1.-u.y)); }' })
   for (let i = 0; i < 4; i++) { const wall = new T.Mesh(new T.PlaneGeometry(HALF * 2, 11), wallPaint); wall.position.set([0, HALF, 0, -HALF][i], 5.5, [-HALF, 0, HALF, 0][i]); wall.rotation.y = i * Math.PI / 2; scene.add(wall) }
-  const spires = new T.InstancedMesh(new T.CylinderGeometry(.4, 1.6, 1, 6), new T.MeshStandardMaterial({ color: 0x2a1d58, roughness: .7, flatShading: true }), 60)
-  for (let i = 0; i < 60; i++) { const a = i / 60 * 6.283 + Math.sin(i * 7) * .05, r = 46 + (i * 37 % 40), h = 10 + (i * 53 % 34); spires.setMatrixAt(i, m4.compose(v1.set(Math.cos(a) * r, h / 2 - 4, Math.sin(a) * r), q.identity(), v2.set(2.6, h, 2.6))) }
-  scene.add(spires)
   // Launch pads: step on one and fly.
   const padPaint = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { t: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){ u = uv - .5; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
     fragmentShader: 'uniform float t; varying vec2 u; void main(){ float r = length(u) * 2., w = fract(r * 2.2 - t * 1.3); float a = smoothstep(1.,.92,r) * (smoothstep(.55,1.,w) * .9 + smoothstep(.86,.98,r) * 1.4 + .12); gl_FragColor = vec4(vec3(.35,1.,.72) * a * 1.5, a); }' })
-  for (const [x, z] of pads) { const m = new T.Mesh(new T.PlaneGeometry(3, 3), padPaint); m.rotation.x = -Math.PI / 2; m.position.set(x, .04, z); const glow = new T.Mesh(new T.CylinderGeometry(1.2, 1.35, 1.5, 20, 1, true), new T.MeshBasicMaterial({ color: 0x3dffa8, transparent: true, opacity: .08, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending })); glow.position.set(x, .75, z); scene.add(m, glow) }
+  const beam = new T.ShaderMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, vertexShader: 'varying float up; void main(){ up = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }', fragmentShader: 'varying float up; void main(){ float a = pow(max(0., 1. - up), 2.4) * .22; gl_FragColor = vec4(vec3(.1,1.,.5) * a, a); }' })
+  for (const [x, z] of pads) { const m = new T.Mesh(new T.PlaneGeometry(3, 3), padPaint); m.rotation.x = -Math.PI / 2; m.position.set(x, .09, z); const glow = new T.Mesh(new T.CylinderGeometry(1.2, 1.35, 1.5, 36, 1, true), beam); glow.position.set(x, .75, z); scene.add(m, glow) }
 
   // Pools
   const glow = (() => { const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = c.height = 64; const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.3, '#ffffffaa'); g.addColorStop(1, '#ffffff00'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c) })()
-  const BITS = 420, bits = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial({ toneMapped: false }), BITS), bit = Array.from({ length: BITS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0, r: 1, g: 1, b: 1, heavy: true }))
+  const BITS = 420, bits = new T.InstancedMesh(new T.OctahedronGeometry(.72), new T.MeshBasicMaterial({ toneMapped: false }), BITS), bit = Array.from({ length: BITS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0, r: 1, g: 1, b: 1, heavy: true }))
   const LINES = 48, lines = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial({ toneMapped: false, transparent: true, blending: T.AdditiveBlending, depthWrite: false }), LINES), line = Array.from({ length: LINES }, () => ({ a: new T.Vector3(), b: new T.Vector3(), life: 0, max: 1, size: 0, colour: new T.Color() }))
-  const ORBS = 170, orbMesh = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), new T.MeshBasicMaterial({ color: 0xff5a8a, toneMapped: false }), ORBS)
+  bits.setColorAt(0, new T.Color())
+  lines.setColorAt(0, new T.Color())
+  const ORBS = 170, orbMesh = new T.InstancedMesh(new T.IcosahedronGeometry(1, 3), new T.MeshBasicMaterial({ color: new T.Color(0xff5a8a).multiplyScalar(1.5), toneMapped: false }), ORBS)
   for (const mesh of [bits, lines, orbMesh]) { mesh.frustumCulled = false; mesh.count = 0; scene.add(mesh) }
   let bitAt = 0, lineAt = 0
   const spray = (x: number, y: number, z: number, n: number, speed: number, colour: number, size = .1, life = .6, heavy = true) => {
@@ -136,42 +116,15 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     rings.push({ mesh, life: .5, grow })
   }
 
-  // Enemy models
-  const shapes = { core: new T.IcosahedronGeometry(1, 0), eye: new T.SphereGeometry(1, 12, 10), wing: new T.ConeGeometry(.5, 1.6, 4), slab: new T.BoxGeometry(1, 1, 1), hoop: new T.TorusGeometry(1, .09, 6, 26), spike: new T.ConeGeometry(.3, 1, 5) }
-  const lights = Object.fromEntries((Object.keys(stats) as Kind[]).map(k => [k, new T.MeshBasicMaterial({ color: new T.Color(stats[k].colour).multiplyScalar(1.35), toneMapped: false })])) as Record<Kind, T.MeshBasicMaterial>
-  function model(kind: Kind) {
-    const s = stats[kind], g = new T.Group(), body = new T.MeshStandardMaterial({ color: s.body, roughness: .38, metalness: .55, flatShading: true }), parts: T.Object3D[] = []
-    const add = (shape: T.BufferGeometry, paint: T.Material, x: number, y: number, z: number, sx: number, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0) => { const mesh = new T.Mesh(shape, paint); mesh.position.set(x, y, z); mesh.scale.set(sx, sy, sz); mesh.rotation.set(rx, ry, rz); g.add(mesh); return mesh }
-    const light = lights[kind]
-    if (kind === 'skimmer') {
-      add(shapes.core, body, 0, 0, 0, .5, .38, .62); add(shapes.eye, light, 0, 0, .46, .2)
-      for (const x of [-1, 1]) { parts.push(add(shapes.wing, body, x * .72, .06, -.12, .5, .8, .16, 0, 0, x * -1.9)); add(shapes.slab, light, x * .95, .1, -.1, .1, .05, .5) }
-    } else if (kind === 'crawler') {
-      add(shapes.core, body, 0, 0, 0, .42, .28, .56); for (const x of [-.14, .14]) add(shapes.eye, light, x, .1, .43, .08)
-      add(shapes.spike, light, 0, .32, -.16, .38, .46, .38)
-      for (const [x, z] of [[-1, .3], [1, .3], [-1, -.3], [1, -.3]]) parts.push(add(shapes.slab, body, x * .47, -.15, z, .09, .57, .1, 0, 0, x * .6))
-    } else if (kind === 'lancer') {
-      add(shapes.core, body, 0, 0, 0, .42, .98, .42); add(shapes.eye, light, 0, .34, .34, .21); parts.push(add(shapes.hoop, light, 0, 0, 0, .86, .86, .86, 1.57)); add(shapes.spike, body, 0, -1.15, 0, .8, .9, .8, Math.PI)
-    } else if (kind === 'burster') {
-      add(shapes.core, body, 0, 0, 0, .4); parts.push(add(shapes.eye, light, 0, 0, 0, .3), add(shapes.hoop, body, 0, 0, 0, .52, .52, .9), add(shapes.hoop, body, 0, 0, 0, .52, .52, .9, 1.57))
-      for (let k = 0; k < 6; k++) add(shapes.spike, light, Math.sin(k * 1.05) * .5, Math.cos(k * 1.05) * .5, 0, .22, .34, .22, 0, 0, -k * 1.05)
-    } else if (kind === 'guard') {
-      add(shapes.slab, body, 0, -.05, 0, .84, 1.05, .6); add(shapes.core, body, 0, .72, 0, .34); add(shapes.eye, light, 0, .74, .25, .12); add(shapes.eye, light, 0, .12, -.4, .26); add(shapes.spike, body, 0, -.95, 0, .9, .8, .9, Math.PI)
-      for (const x of [-1, 1]) parts.push(add(shapes.slab, body, x * .62, .1, .1, .26, .7, .36))
-    } else {
-      const k = s.r
-      add(shapes.core, body, 0, 0, 0, k * .84); add(shapes.eye, light, 0, k * .16, k * .68, k * .3)
-      for (const x of [-1, 1]) { parts.push(add(shapes.slab, body, x * k * .98, -.05, .1, k * .34, k * .8, k * .9)); add(shapes.slab, light, x * k * 1.17, .05, .1, .05, k * .5, k * .5); add(shapes.spike, body, x * k * .5, k * .82, -.1, k * .7, k * .9, k * .7, 0, 0, x * -.4) }
-      if (kind === 'warden') parts.push(add(shapes.hoop, light, 0, 0, 0, k * 1.5, k * 1.5, k * 1.5, 1.3), add(shapes.hoop, light, 0, 0, 0, k * 1.32, k * 1.32, k * 1.32, 1.9))
-    }
-    return { g, body, parts }
-  }
+  const slab = new T.BoxGeometry(1, 1, 1)
+  // Shields, rings and beams come and go. One of each stays, unseen, or their shaders would be thrown away with the last of them.
+  for (const side of [T.DoubleSide, T.FrontSide]) { const keeper = new T.Mesh(slab, new T.MeshBasicMaterial({ transparent: true, side, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false })); keeper.visible = false; scene.add(keeper) }
 
-  const { hands, guns, muzzle, suit } = armory(weapons.map(w => w.colour)), digits = numbers(scene)
+  const { hands, fill, guns, muzzle, suit, adapt } = armory(storm, weapons.map(w => w.colour)), digits = numbers(scene)
   const flash = new T.Sprite(new T.SpriteMaterial({ map: glow, blending: T.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false, opacity: 0 }))
   hands.scale.setScalar(.82)
   hands.add(flash)
-  camera.add(hands)
+  camera.add(hands, fill)
 
   const me = { x: 0, y: 0, z: 14, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, hp: 100, shield: 0, ground: true, jumps: 0, dash: 0, dashWait: 0, wait: 0, gun: 0, swap: 0, kick: 0, over: 0, fov: 80, tilt: 0, bob: 0, shake: 0, dx: 0, dz: 0, fire: false, grace: 0 }
   let foes: Foe[] = [], orbs: Orb[] = [], drops: Drop[] = [], wave = 0, queue: Kind[] = [], next = 0, rest = 2, chain = 0, chainTime = 0, kills = 0, time = 0, banner = 0, stop = 0
@@ -179,7 +132,13 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   let boon = none(), cards: { id: Boon; card: T.Sprite; x: number; z: number; age: number }[] = [], shells: { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; mesh: T.Mesh }[] = []
   let sector = sectors[0], dealt = 0, lastKill = -9, streaks = 0, slowmo = 0, padWait = 0, blastWait = 0
   const whole = () => 100 - boon.glass * 30, force = () => (me.over > 0 ? 2 : 1) * (1 + boon.power * .2) * (1 + boon.glass * .6), blastEvery = () => 7 / (1 + boon.blast * .35), dashEvery = () => 1.15 / (1 + boon.dash * .35)
-  const engine: Engine = { hud, over: null, thumb: null, frame, begin, press, release, resize, dispose }
+  // One of every machine stands in the scene while shaders are built, then they leave before the speed test.
+  const ready = () => {
+    const line = (Object.keys(stats) as Kind[]).map(k => foundry.build(k)), clear = () => line.splice(0).forEach(f => { scene.remove(f.g); f.body.dispose() })
+    line.forEach(f => scene.add(f.g))
+    return storm.ready(camera, () => { clear(); frame(0, 'still') }).finally(clear)
+  }
+  const engine: Engine = { hud, over: null, thumb: null, ready, frame, begin, press, release, resize, dispose }
   const say = (text: string, note?: string) => { hud.banner = { id: ++banner, text, note } }
 
   function solid(x: number, y: number, z: number, r: number, high: number): Block | null {
@@ -205,7 +164,7 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
 
   const shieldShape = new T.CylinderGeometry(1.25, 1.25, 2.1, 6, 1, true, -.95, 1.9)
   function spawn(kind: Kind, x: number, z: number) {
-    const { g, body, parts } = model(kind), s = stats[kind], tough = 1 + wave * .045, y = kind === 'skimmer' ? 3.2 : kind === 'lancer' ? 2.4 : kind === 'burster' ? 1.7 : kind === 'guard' ? 1.35 : s.r * .8
+    const { g, body, parts } = foundry.build(kind), s = stats[kind], tough = 1 + wave * .045, y = kind === 'skimmer' ? 3.2 : kind === 'lancer' ? 2.4 : kind === 'burster' ? 1.7 : kind === 'guard' ? 1.35 : s.r * .8
     g.position.set(x, y, z)
     scene.add(g)
     foes.push({ kind, root: g, body, parts, x, y, z, vx: 0, vy: 0, vz: 0, r: s.r, hp: s.hp * tough, full: s.hp * tough, flash: 0, gun: 1.2 + Math.random() * 1.6, seed: Math.random() * 99, side: Math.random() < .5 ? 1 : -1, age: 0, charge: 0, aim: new T.Vector3(), bite: 0, burn: 0 })
@@ -275,7 +234,7 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     if (chain === 15) say('Unstoppable!')
     const roll = Math.random()
     if (big || roll < .17) {
-      const kind = f.kind === 'warden' || (!big && roll < .035) ? 'over' : me.hp < 55 || roll > .1 ? 'health' : 'shield', mesh = new T.Mesh(shapes.core, new T.MeshBasicMaterial({ color: new T.Color({ health: 0x5dff9a, shield: 0x5dc8ff, over: 0xffc93d }[kind]).multiplyScalar(1.6), toneMapped: false, wireframe: kind === 'over' }))
+      const kind = f.kind === 'warden' || (!big && roll < .035) ? 'over' : me.hp < 55 || roll > .1 ? 'health' : 'shield', mesh = new T.Mesh(foundry.gift[kind], new T.MeshBasicMaterial({ color: new T.Color({ health: 0x5dff9a, shield: 0x5dc8ff, over: 0xffc93d }[kind]).multiplyScalar(1.6), toneMapped: false }))
       mesh.scale.setScalar(.34)
       mesh.position.set(f.x, Math.max(.8, f.y), f.z)
       scene.add(mesh)
@@ -310,7 +269,7 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     if (blastWait > 0 || engine.over) return
     blastWait = blastEvery()
     camera.getWorldDirection(v1)
-    const mesh = new T.Mesh(shapes.core, new T.MeshBasicMaterial({ color: new T.Color(0x5dffb0).multiplyScalar(1.6), toneMapped: false }))
+    const mesh = new T.Mesh(foundry.gift.bomb, new T.MeshBasicMaterial({ color: new T.Color(0x5dffb0).multiplyScalar(1.6), toneMapped: false }))
     mesh.scale.setScalar(.17)
     scene.add(mesh)
     shells.push({ x: me.x + v1.x * .7, y: me.y + EYE - .1 + v1.y * .7, z: me.z + v1.z * .7, vx: v1.x * 23 + me.vx * .4, vy: v1.y * 23 + 4.5, vz: v1.z * 23 + me.vz * .4, life: 1.5, mesh })
@@ -613,7 +572,7 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     f.root.rotation.x = f.kind === 'skimmer' ? .18 : 0
     f.root.rotation.z = f.kind === 'skimmer' ? -f.side * .24 : 0
     f.root.scale.setScalar(Math.min(1, f.age * 3) * (1 + f.flash * .1) * (f.kind === 'burster' ? 1 + f.charge * 1.5 + Math.sin(f.age * (6 + f.charge * 60)) * .05 : 1))
-    f.body.emissive.setHex(s.colour).multiplyScalar(.16).addScalar(f.flash * .9)
+    f.body.emissive.setHex(s.colour).multiplyScalar(.16).addScalar(f.flash * (plain ? .9 : .55))
     f.parts.forEach((p, i) => {
       if (f.kind === 'crawler') p.rotation.x = Math.sin(f.age * 19 + i * 2.1) * .7
       else if (f.kind === 'skimmer') p.position.y = .06 + Math.sin(f.age * 8 + i) * .05
@@ -624,7 +583,7 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     if (f.charge <= 0) {
       if (f.gun > 0 || reach > 48) return
       f.charge = 1.05
-      f.beam ??= new T.Mesh(shapes.slab, new T.MeshBasicMaterial({ color: 0xffc93d, transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false }))
+      f.beam ??= new T.Mesh(slab, new T.MeshBasicMaterial({ color: 0xffc93d, transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false }))
       scene.add(f.beam)
       sound.tone(300, 1, .07, 'sawtooth', 1500)
     }
@@ -738,21 +697,11 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     flash.material.opacity *= Math.exp(-dt * 30)
   }
 
-  let composer: EffectComposer | null = null, quality = 1, slow = 0
   function resize() {
-    const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight), ratio = Math.min(devicePixelRatio || 1, touch ? 1.5 : 1.75, Math.sqrt(2_600_000 / (w * h))) * quality
-    renderer.setPixelRatio(ratio)
-    renderer.setSize(w, h, false)
-    composer?.setPixelRatio(ratio)
-    composer?.setSize(w, h)
+    const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight)
     camera.aspect = w / h
     me.fov = w < h ? 92 : 80
-  }
-  if (!touch) {
-    composer = new EffectComposer(renderer, new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: 4 }))
-    composer.addPass(new RenderPass(scene, camera))
-    composer.addPass(new UnrealBloomPass(new T.Vector2(256, 256), .24, .42, 1))
-    composer.addPass(new OutputPass())
+    storm.resize(w, h, Math.min(devicePixelRatio || 1, touch ? 1.5 : 1.75, Math.sqrt(2_600_000 / (w * h))))
   }
 
   function frame(dt: number, phase: 'demo' | 'live' | 'still') {
@@ -761,10 +710,13 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     if (stop > 0) { stop -= real; dt *= .12 } else if (slowmo > 0) { slowmo -= real; dt *= .28 }
     // The sky, fog and floor drift towards the part of the rift this wave is in.
     const drift = ease(real, 1.1)
-    for (const key of ['low', 'mid', 'high', 'sunTop', 'sunLow', 'fog', 'light', 'floor'] as const) mood[key].lerp(tint.setHex(sector[key]), drift)
+    for (const key of ['fog', 'light', 'floor'] as const) mood[key].lerp(tint.setHex(sector[key]), drift)
+    storm.sky.set(stormOf(sector), drift)
     ;(scene.fog as T.FogExp2).color.copy(mood.fog)
     dawn.color.copy(mood.light)
-    ;(floor.material as T.MeshStandardMaterial).emissive.copy(mood.floor)
+    arena.floor.emissive.copy(mood.floor)
+    if (!plain) { mood.sun.lerp(tint.setHex(sector.sunTop), drift); sun.color.copy(mood.sun).lerp(tint.setHex(0xffb27a), .55); storm.air.uKeyTint.value.copy(sun.color).multiplyScalar(1.2) }
+    arena.lamp.rotation.y = time * .5
     padPaint.uniforms.t.value = time
     time += dt
     wallPaint.uniforms.t.value = time
@@ -816,15 +768,17 @@ export const strike: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     digits.frame(dt, camera.position)
     camera.updateProjectionMatrix()
     wallPaint.uniforms.near.value.set(me.x, me.y + 1.5, me.z)
-    dome.position.copy(camera.position)
-    if (composer) composer.render()
-    else renderer.render(scene, camera)
-    if (real > .03 && quality > .5 && ++slow > 45) { slow = 0; if (composer && quality < .7) { composer.dispose(); composer = null } quality *= .84; resize() } else if (real < .02) slow = Math.max(0, slow - 1)
+    camera.updateMatrixWorld()
+    adapt(storm.lamp.intensity / Math.max(1, camera.position.distanceTo(storm.lamp.position)) ** 1.7)
+    storm.frame(dt, v1.set(me.x, me.y, me.z), camera, v2.set(me.vx * .5, 0, me.vz * .5))
+    storm.render(camera)
+    storm.pace.sample(real)
   }
   function dispose() {
     pad.dispose()
     scene.traverse(node => { const mesh = node as T.Mesh; mesh.geometry?.dispose(); for (const paint of [mesh.material].flat()) if (paint) { (paint as T.MeshStandardMaterial).map?.dispose(); paint.dispose() } })
-    composer?.dispose()
+    foundry.dispose()
+    storm.dispose()
     digits.dispose()
     glow.dispose()
     renderer.dispose()

@@ -6,7 +6,8 @@
 .game-status small { font-size: .92rem; text-transform: uppercase; letter-spacing: .1em; }
 .life { display: flex; gap: .14em; color: #ff4f95; }
 .life svg { width: min(2.2vw, 3.8vh); height: auto; filter: drop-shadow(0 0 5px #ff198163); }
-.field { display: block; width: 100%; height: 100%; }
+.field { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity .35s; }
+.field.ready { opacity: 1; }
 .stack .field, .reef .field { cursor: pointer; }
 .in-game .flash { top: 21%; font-size: clamp(20px, 3.7dvh, 44px); }
 .in-game.reef .flash { top: 91%; }

@@ -1,16 +1,20 @@
 import * as T from 'three'
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { Popups } from '../maker/flat.ts'
+import { dice, look } from '../storm/air.ts'
+import { cut, join, turned } from '../storm/parts.ts'
+import { Storm } from '../storm/storm.ts'
 import { Career, type Mission } from './career.ts'
 import { clamp, ease, lerp, newHud, pick, type Build, type Engine } from './engine.ts'
+import { buildShore, leaf as leafy2, paperSky, skies, skins, trims } from './sliceWorld.ts'
 
 type Ctx = CanvasRenderingContext2D
-type Parts = [skin: number[], flesh: number[], extra: number[]]
+// `hull` is the outline the round has always been played with. `trim` is what you see in its place.
+type Parts = [skin: number[], flesh: number[], hull: number[], trim: number[]]
 type Treat = 'freeze' | 'frenzy' | 'double'
 type Name = 'melon' | 'orange' | 'lemon' | 'kiwi' | 'apple' | 'dragon' | 'berry' | 'maki' | 'coco' | 'bomb' | Treat
 interface Food { size: number; juice: number; gloss: number; profile: (t: number, a: number) => [r: number, y: number]; skin: (c: Ctx) => void; flesh: (c: Ctx) => void; extra?: () => T.BufferGeometry[]; leaf?: number }
-interface Thing { name: Name; mesh: T.Mesh; parts: Parts; r: number; x: number; y: number; vx: number; vy: number; axis: T.Vector3; spin: number; depth: number; safe: number; halo?: T.Sprite; giant?: { hits: number; need: number; time: number; last: number }; gold?: boolean; cracked?: boolean; paint: T.Material[] }
-interface Splat { mesh: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>; age: number; size: number }
+interface Thing { name: Name; mesh: T.Mesh; parts: Parts; r: number; x: number; y: number; vx: number; vy: number; axis: T.Vector3; spin: number; depth: number; safe: number; halo?: T.Sprite; giant?: { hits: number; need: number; time: number; last: number }; gold?: boolean; cracked?: boolean; wet?: boolean; paint: T.Material[] }
+interface Splat { mesh: T.Mesh<T.PlaneGeometry, T.MeshStandardMaterial>; age: number; size: number }
 
 const TAU = Math.PI * 2, G = 11.5, FOV = 42, INK = '#22130f'
 const treats: Treat[] = ['freeze', 'frenzy', 'double']
@@ -18,8 +22,8 @@ const foods: Name[] = ['melon', 'orange', 'lemon', 'kiwi', 'apple', 'dragon', 'b
 const plural: Partial<Record<Name, string>> = { melon: 'watermelons', orange: 'oranges', lemon: 'lemons', kiwi: 'kiwis', apple: 'apples', dragon: 'dragon fruits', berry: 'strawberries', maki: 'maki rolls' }
 // Blade edge and shine, one for every level.
 const blades = [['#22130f', '#fff6e2'], ['#c92a2a', '#ffe9a8'], ['#1d3563', '#a8ecff'], ['#0c5a45', '#b9ffdc'], ['#5a1f8f', '#ffc1f6'], ['#a34a12', '#fff2ac'], ['#101010', '#ff4d6d']] as const
-// Morning, late afternoon, and a festival night: the paper takes on the colour of the hour.
-const hours: [name: string, note: string, tint: number][] = [['Morning market', '', 0xffffff], ['Golden hour', 'Coconuts take two cuts', 0xffcf9a], ['Lantern night', 'The last orders', 0x8f97d6]]
+// Morning, late afternoon, and a festival night.
+const hours: [name: string, note: string][] = [['Morning market', ''], ['Golden hour', 'Coconuts take two cuts'], ['Lantern night', 'The last orders']]
 const missions: Mission[] = [
   { id: 'fruit', text: n => `Slice ${n} foods`, start: 60, step: 60, keep: true }, { id: 'orders', text: n => `Fill ${n} orders`, start: 3, step: 3, keep: true }, { id: 'swing', text: n => `Slice ${n} in one swing`, start: 4, step: 1, most: 8 },
   { id: 'perfect', text: n => `Cut ${n} exactly in half`, start: 12, step: 14, keep: true }, { id: 'gold', text: n => `Find ${n} golden ${n === 1 ? 'food' : 'foods'}`, start: 2, step: 2, keep: true }, { id: 'score', text: n => `Score ${n.toLocaleString('en-US')}`, start: 3000, step: 1500 },
@@ -93,10 +97,10 @@ const larder: Record<Name, Food> = {
 
 // Eight numbers per corner: position, normal and texture coordinates.
 const pour = (into: number[], g: T.BufferGeometry, scale: number) => {
-  const flat = g.index ? g.toNonIndexed() : g, p = flat.attributes.position, n = flat.attributes.normal
-  for (let i = 0; i < p.count; i++) into.push(p.getX(i) * scale, p.getY(i) * scale, p.getZ(i) * scale, n.getX(i), n.getY(i), n.getZ(i), 0, 0)
+  const flat = g.index ? g.toNonIndexed() : g, p = flat.attributes.position, n = flat.attributes.normal, u = flat.attributes.uv
+  for (let i = 0; i < p.count; i++) into.push(p.getX(i) * scale, p.getY(i) * scale, p.getZ(i) * scale, n.getX(i), n.getY(i), n.getZ(i), u?.getX(i) ?? 0, u?.getY(i) ?? 0)
 }
-function carve({ profile, extra }: Food, r: number): Parts {
+function carve({ profile, extra }: Food, r: number, trim: T.BufferGeometry[]): Parts {
   const around = 28, up = 20, skin: number[] = [], extras: number[] = []
   const corner = (i: number, k: number) => {
     const t = i / up, at = (x: number) => { const c = clamp(x, 0, 1); return profile(c, c * Math.PI) }, [w, y] = at(t), [w0, y0] = at(t - .012), [w1, y1] = at(t + .012), size = Math.hypot(w1 - w0, y1 - y0) || 1, a = k / around * TAU, pole = t < .001 ? -1 : t > .999 ? 1 : 0
@@ -104,10 +108,21 @@ function carve({ profile, extra }: Food, r: number): Parts {
     return [Math.cos(a) * w * r, y * r, Math.sin(a) * w * r, Math.cos(a) * nr, ny, Math.sin(a) * nr, k / around, t]
   }
   for (let i = 0; i < up; i++) for (let k = 0; k < around; k++) { const a = corner(i, k), b = corner(i, k + 1), c = corner(i + 1, k + 1), d = corner(i + 1, k); if (i) skin.push(...a, ...c, ...b); if (i < up - 1) skin.push(...a, ...d, ...c) ; if (!i) skin.push(...a, ...d, ...c) }
+  const seen: number[] = []
   for (const g of extra?.() ?? []) pour(extras, g, r)
-  return [skin, [], extras]
+  if (trim.length) pour(seen, join(trim), r)
+  return [skin, [], extras, seen]
 }
-function shape([skin, flesh, extra]: Parts) {
+// How far a piece reaches from the middle of its box. The blade is judged by this, and the trim has no say in it.
+function reach([skin, flesh, hull]: Parts) {
+  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], f = Math.fround
+  let far = 0
+  for (const list of [skin, flesh, hull]) for (let i = 0; i < list.length; i += 8) for (let k = 0; k < 3; k++) { const v = f(list[i + k]); low[k] = Math.min(low[k], v); high[k] = Math.max(high[k], v) }
+  const mid = low.map((v, k) => (v + high[k]) * .5)
+  for (const list of [skin, flesh, hull]) for (let i = 0; i < list.length; i += 8) { const x = mid[0] - f(list[i]), y = mid[1] - f(list[i + 1]), z = mid[2] - f(list[i + 2]); far = Math.max(far, x * x + y * y + z * z) }
+  return Math.sqrt(far)
+}
+function shape([skin, flesh, , extra]: Parts) {
   const all = [...skin, ...flesh, ...extra], n = all.length / 8, p = new Float32Array(n * 3), m = new Float32Array(n * 3), u = new Float32Array(n * 2), g = new T.BufferGeometry()
   for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) { p[i * 3 + k] = all[i * 8 + k]; m[i * 3 + k] = all[i * 8 + 3 + k] } u[i * 2] = all[i * 8 + 6]; u[i * 2 + 1] = all[i * 8 + 7] }
   g.setAttribute('position', new T.BufferAttribute(p, 3))
@@ -120,7 +135,7 @@ function shape([skin, flesh, extra]: Parts) {
 }
 // A true plane cut. Works on whole food and on pieces that were already cut, so halves can be sliced again.
 function split(parts: Parts, n: T.Vector3, d: number): [Parts, Parts] {
-  const front: Parts = [[], [], []], back: Parts = [[], [], []], rim: T.Vector3[] = []
+  const front: Parts = [[], [], [], []], back: Parts = [[], [], [], []], rim: T.Vector3[] = []
   parts.forEach((data, m) => {
     for (let i = 0; i < data.length; i += 24) {
       const v = [data.slice(i, i + 8), data.slice(i + 8, i + 16), data.slice(i + 16, i + 24)], h = v.map(p => p[0] * n.x + p[1] * n.y + p[2] * n.z - d), up: number[][] = [], down: number[][] = []
@@ -145,33 +160,6 @@ function split(parts: Parts, n: T.Vector3, d: number): [Parts, Parts] {
   return [front, back]
 }
 
-function scenery() {
-  const w = 1800, h = 1200, cloud = (c: Ctx, x: number, y: number, s: number) => { for (const [dx, dy, l] of [[0, 0, 3.4], [-1.1, .5, 3], [.9, 1, 3.8], [-.4, 1.5, 2.2]]) { c.fillStyle = '#fff7e4'; c.strokeStyle = '#d8ac5e'; c.lineWidth = 3; c.beginPath(); c.roundRect(x + (dx - l / 2) * s, y + dy * s, l * s, s * .46, s * .23); c.fill(); c.stroke() } }
-  return canvasOf(w, h, c => {
-    fill(c, '#f3e2bf')
-    let g = c.createRadialGradient(900, 520, 100, 900, 560, 1050)
-    g.addColorStop(0, '#fdf3dc'); g.addColorStop(.6, '#f5e4c044'); g.addColorStop(1, '#d9b67c')
-    c.fillStyle = g
-    c.fillRect(0, 0, w, h)
-    for (let i = 0; i < 1700; i++) { c.strokeStyle = i % 3 ? '#a77d4117' : '#ffffff55'; c.beginPath(); const x = Math.random() * w, y = Math.random() * h, a = Math.random() * 6; c.moveTo(x, y); c.quadraticCurveTo(x + Math.cos(a) * 18, y + Math.sin(a) * 18, x + Math.cos(a + .6) * 34, y + Math.sin(a + .6) * 34); c.stroke() }
-    g = c.createLinearGradient(0, 160, 0, 860)
-    g.addColorStop(0, '#ee5238'); g.addColorStop(1, '#d5362c')
-    c.fillStyle = g
-    c.beginPath(); c.arc(900, 500, 330, 0, TAU); c.fill()
-    c.strokeStyle = '#d5362c66'; c.lineWidth = 4
-    c.beginPath(); c.arc(900, 500, 356, 0, TAU); c.stroke()
-    for (const [x, top, wide, colour, snow] of [[1280, 640, 620, '#8ea9b8', false], [420, 610, 640, '#7d9bb0', false], [860, 560, 900, '#38527c', true]] as const) {
-      const base = 1010, side = (k: number) => x + k * wide / 2
-      c.fillStyle = colour
-      c.beginPath(); c.moveTo(side(-1), base); c.quadraticCurveTo(side(-.28), base - 60, x - 46, top); c.lineTo(x - 14, top + 14); c.lineTo(x + 12, top - 2); c.lineTo(x + 46, top + 4); c.quadraticCurveTo(side(.28), base - 60, side(1), base); c.fill()
-      if (snow) { c.fillStyle = '#fff8ea'; c.beginPath(); c.moveTo(x - 46, top); c.lineTo(x - 14, top + 14); c.lineTo(x + 12, top - 2); c.lineTo(x + 46, top + 4); c.quadraticCurveTo(x + 66, top + 70, x + 104, top + 140); for (const [dx, dy] of [[70, 108], [44, 168], [14, 116], [-16, 182], [-46, 120], [-78, 160], [-108, 142]]) c.lineTo(x + dx, top + dy); c.quadraticCurveTo(x - 64, top + 60, x - 46, top); c.fill() }
-    }
-    cloud(c, 380, 300, 74); cloud(c, 1430, 250, 82); cloud(c, 1180, 720, 60); cloud(c, 590, 760, 54)
-  })
-}
-const waves = (deep: string, line: string) => canvasOf(1024, 256, c => {
-  for (let row = 0; row < 7; row++) for (let i = -1; i < 9; i++) { const x = i * 128 + (row % 2) * 64, y = 66 + row * 32; for (const [r, colour] of [[64, line], [59, deep], [44, line], [39, deep], [24, line], [19, deep], [8, line]] as const) { c.fillStyle = colour; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill() } }
-})
 const blot = (seed: number) => canvasOf(256, 256, c => {
   c.fillStyle = '#fff'
   const r = (n: number) => { const x = Math.sin(seed * 97 + n * 13.7) * 43758.5; return x - Math.floor(x) }
@@ -183,66 +171,66 @@ const blot = (seed: number) => canvasOf(256, 256, c => {
 })
 
 export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
-  const scene = new T.Scene(), camera = new T.PerspectiveCamera(FOV, 1, .1, 60), hud = newHud(), overlay = document.createElement('canvas'), ink = overlay.getContext('2d')!, popups = new Popups()
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(FOV, 1, .1, 1200), hud = newHud(), overlay = document.createElement('canvas'), ink = overlay.getContext('2d')!, popups = new Popups()
   overlay.className = 'maker-overlay'
   canvas.after(overlay)
-  const pmrem = new T.PMREMGenerator(renderer), room = new RoomEnvironment(), glow = pmrem.fromScene(room, .04)
-  scene.environment = glow.texture
-  scene.environmentIntensity = .5
-  room.dispose()
-  pmrem.dispose()
-  const lamp = new T.DirectionalLight(0xfff4de, 2.3)
+  const storm = new Storm(renderer, scene, {
+    palette: skies[0], clear: paperSky, radius: 900, sunAt: [.1, .1, -1], touch, calm, mist: [.0026, .05, -4], rain: { drops: 1900, area: 15, box: [22, 16, 20], fall: [1.6, -17, 1], splashes: 420 },
+    sea: { level: -3.6, deep: 0x05202f, shallow: 0x2a8796, glow: 0x5cc4b8, size: 4.2, chop: 1.25, frothy: 1.5, shelter: 'return .11 + .89 * smoothstep(9., 60., -p.y);' },
+    grade: { exposure: 1.12, contrast: 1.13, colour: 1.12, shadows: [.92, .99, 1.1], lights: [1.05, 1, .95], edge: .36, bloom: .5, from: 1.1 },
+  }), shore = buildShore(storm), chance = dice(99)
+  scene.add(shore.root)
+  storm.light({ at: [0, 0, 0], tint: 0xff9238, power: 74, reach: 24, haze: .004 })
+  const lamp = new T.DirectionalLight(0xfff4de, look.sky ? 1.25 : 2.6)
   lamp.position.set(-4, 7, 9)
   lamp.castShadow = true
   lamp.shadow.mapSize.set(1024, 1024)
   Object.assign(lamp.shadow.camera, { left: -11, right: 11, top: 9, bottom: -9, near: 1, far: 26 })
-  scene.add(lamp, new T.HemisphereLight(0xffffff, 0xffd9a0, .9))
+  scene.add(lamp, new T.HemisphereLight(0xffffff, 0xffd9a0, look.sky ? .22 : 1.5))
   const texture = (c: HTMLCanvasElement) => { const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t }
   const v1 = new T.Vector3(), v2 = new T.Vector3(), q1 = new T.Quaternion(), m4 = new T.Matrix4(), tint = new T.Color()
-
-  const paper = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: texture(scenery()) })), dusk = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial({ color: 0x3a1a08, opacity: .26 }))
-  paper.position.z = -3.4
-  dusk.position.z = -3.3
-  dusk.receiveShadow = true
-  const seas = ([['#3f8296', '#f6e8c8', -2.2], ['#1d3563', '#f6e8c8', 2.4]] as const).map(([deep, line, z]) => { const map = texture(waves(deep, line)); map.wrapS = T.RepeatWrapping; const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map, transparent: true, depthWrite: z > 0 })); m.position.z = z; m.renderOrder = z > 0 ? 5 : 0; scene.add(m); return m })
-  scene.add(paper, dusk)
 
   // Shared materials and whole shapes per food. Pieces get their own geometry.
   const pantry = {} as Record<Name, { paint: T.Material[]; whole: T.BufferGeometry; parts: Parts }>
   for (const [name, f] of Object.entries(larder) as [Name, Food][]) {
-    const parts = carve(f, f.size), skin = texture(canvasOf(256, 128, f.skin)), glowing = treats.includes(name as Treat)
+    // Drawn twice as fine as it was, then pressed into relief.
+    const double = (w: number, h: number, draw: (c: Ctx) => void) => texture(canvasOf(w * 2, h * 2, c => { c.scale(2, 2); draw(c) })), parts = carve(f, f.size, trims[name]()), skin = double(256, 128, f.skin), glowing = treats.includes(name as Treat), { clear, ...feel } = skins[name]
     skin.wrapS = T.RepeatWrapping
     skin.flipY = false
-    pantry[name] = { parts, whole: shape(parts), paint: [new T.MeshStandardMaterial({ map: skin, roughness: f.gloss, side: T.DoubleSide, ...(glowing ? { emissiveMap: skin, emissive: 0xffffff, emissiveIntensity: .35 } : {}) }), new T.MeshStandardMaterial({ map: texture(canvasOf(256, 256, f.flesh)), roughness: .34 }), new T.MeshStandardMaterial({ color: f.leaf ?? 0x4a8f3c, roughness: .6, side: T.DoubleSide })] }
+    pantry[name] = { parts, whole: shape(parts), paint: [
+      storm.surfaces.dress(skin, { ...feel, clear, side: T.DoubleSide, lit: glowing ? .35 : 0, soak: .5 }), storm.surfaces.dress(double(256, 256, f.flesh), { relief: .9, grain: [34, .14], pits: [26, .06], rough: [.28, .12], clear: .6, size: [512, 512], repeat: false, soak: .4 }),
+      storm.surfaces.wear(leafy2, { tile: .5, tint: name === 'bomb' ? 0x8a7a58 : name === 'maki' ? 0xff8a3c : name === 'freeze' ? 0xd8f6ff : name === 'double' ? 0xffd45a : f.leaf ?? 0x6f7f3a, side: T.DoubleSide, soak: .5 }),
+    ] }
   }
-  const goldPaint = new T.MeshStandardMaterial({ color: 0xffc62e, roughness: .16, metalness: .95, emissive: 0x7a4300, emissiveIntensity: .55, side: T.DoubleSide })
+  const goldPaint = storm.surfaces.wear({ low: 0xf0a81c, high: 0xffd75e, bumps: [14, .1], scratches: .4, rough: [.2, .12], metal: [1, 0], seed: 58 }, { tile: .8, emissive: 0x7a4300, glow: .55, side: T.DoubleSide })
   // Paper lanterns rise over the last twenty seconds.
-  const lanterns = new T.InstancedMesh(new T.SphereGeometry(.42, 18, 14).scale(1, 1.18, 1), new T.MeshBasicMaterial({ map: texture(canvasOf(64, 256, c => { const g = c.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#c2381d'); g.addColorStop(.3, '#ff8a2e'); g.addColorStop(.62, '#ffd98a'); g.addColorStop(1, '#d9481f'); fill(c, g); c.fillStyle = '#7a1e1240'; for (let y = 30; y < 230; y += 17) c.fillRect(0, y, 64, 3); c.fillStyle = '#2a1712'; c.fillRect(0, 0, 64, 26); c.fillRect(0, 232, 64, 24) })) }), 14), lantern = Array.from({ length: 14 }, (_, i) => ({ x: (i * .618) % 1, y: (i * .37) % 1, s: .5 + (i * .29) % .7, z: -2.9 + (i % 4) * .25 }))
+  const lanterns = new T.InstancedMesh(turned(Array.from({ length: 21 }, (_, i) => [.12 + .32 * Math.sin(Math.PI * (.12 + i / 20 * .76)) ** .7 + (i % 2 ? .008 : -.006), -.5 + i / 20] as [number, number]), 26), new T.MeshBasicMaterial({ color: new T.Color().setScalar(look.bloom ? 1.7 : 1), toneMapped: false, map: texture(canvasOf(64, 256, c => { const g = c.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#c2381d'); g.addColorStop(.3, '#ff8a2e'); g.addColorStop(.62, '#ffd98a'); g.addColorStop(1, '#d9481f'); fill(c, g); c.fillStyle = '#7a1e1240'; for (let y = 30; y < 230; y += 17) c.fillRect(0, y, 64, 3); c.fillStyle = '#2a1712'; c.fillRect(0, 0, 64, 26); c.fillRect(0, 232, 64, 24) })) }), 14), lantern = Array.from({ length: 14 }, (_, i) => ({ x: (i * .618) % 1, y: (i * .37) % 1, s: .5 + (i * .29) % .7, z: -3.4 - (i % 5) * 1.5 }))
   lanterns.frustumCulled = false
   lanterns.count = 0
   scene.add(lanterns)
   const burst = texture(canvasOf(256, 256, c => { c.translate(128, 128); for (let i = 0; i < 16; i++) { c.rotate(TAU / 16); c.fillStyle = '#ffffffd9'; c.beginPath(); c.moveTo(-9, -52); c.lineTo(0, -126); c.lineTo(9, -52); c.fill() } const g = c.createRadialGradient(0, 0, 40, 0, 0, 100); g.addColorStop(0, '#ffffffcc'); g.addColorStop(1, '#ffffff00'); c.fillStyle = g; c.fillRect(-128, -128, 256, 256) }))
 
-  const blots = [1, 2, 3, 4].map(n => texture(blot(n))), splats: Splat[] = Array.from({ length: 30 }, () => { const mesh = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0 })); mesh.position.z = -3.2; mesh.visible = false; scene.add(mesh); return { mesh, age: 99, size: 1 } })
-  const DROPS = 300, drops = new T.InstancedMesh(new T.SphereGeometry(1, 7, 5), new T.MeshStandardMaterial({ roughness: .15 }), DROPS), drop = Array.from({ length: DROPS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, size: 0, colour: new T.Color() }))
-  const petals = new T.InstancedMesh(new T.PlaneGeometry(.15, .1), new T.MeshBasicMaterial({ color: 0xff9fb8, side: T.DoubleSide }), 34), petal = Array.from({ length: 34 }, (_, i) => ({ x: Math.random(), y: Math.random(), z: -2.6 + (i % 5) * .9, s: .5 + Math.random(), a: Math.random() * TAU }))
+  const blots = [1, 2, 3, 4].map(n => texture(blot(n))), wetBlot = storm.surfaces.emboss(blots[0], { relief: 1.6, size: [256, 256], repeat: false }).bump, splats: Splat[] = Array.from({ length: 30 }, () => { const mesh = new T.Mesh(new T.PlaneGeometry(1, 1), storm.surfaces.plain({ map: blots[0], normalMap: wetBlot, transparent: true, depthWrite: false, opacity: 0, roughness: .1 })); mesh.position.z = -3.2; mesh.visible = false; scene.add(mesh); return { mesh, age: 99, size: 1 } })
+  const DROPS = 460, drops = new T.InstancedMesh(new T.SphereGeometry(1, 9, 7), storm.surfaces.plain({ roughness: .08 }), DROPS), drop = Array.from({ length: DROPS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, size: 0, colour: new T.Color() }))
+  const petals = new T.InstancedMesh(cut([[0, -.08], [.05, -.03], [.052, .03], [.02, .075], [0, .06], [-.02, .075], [-.052, .03], [-.05, -.03]], .006, .002), storm.surfaces.plain({ color: 0xffb3c6, roughness: .6, side: T.DoubleSide }), 34), petal = Array.from({ length: 34 }, (_, i) => ({ x: Math.random(), y: Math.random(), z: -2.6 + (i % 5) * .9, s: .5 + Math.random(), a: Math.random() * TAU }))
   drops.frustumCulled = petals.frustumCulled = false
   drops.count = 0
   scene.add(drops, petals)
-  let splatAt = 0, dropAt = 0
+  // The eye sits low over the water. The picture is shifted to match, so the food is exactly where it always was on screen.
+  let splatAt = 0, dropAt = 0, sink = 0
+  const spout = (x: number, size: number) => { for (let i = 0; i < 26; i++) { const p = drop[dropAt = (dropAt + 1) % DROPS], a = chance() * TAU, v = .5 + chance() * 1.9; Object.assign(p, { x: x + Math.cos(a) * size * .8, y: storm.tide + .05, z: Math.sin(a) * size * .8, vx: Math.cos(a) * v, vy: 2.2 + chance() * 3.4, vz: Math.sin(a) * v, life: .5 + chance() * .4, size: .008 + chance() ** 2 * .04 }); p.colour.setHex(0xd6ecf2) } }
   const splash = (x: number, y: number, size: number, colour: number, n: number, dx = 0, dy = 0) => {
     const s = splats[splatAt = (splatAt + 1) % splats.length], back = (camera.position.z + 3.2) / camera.position.z
     s.age = 0
     s.size = size * (1.5 + Math.random() * .8)
     s.mesh.visible = true
-    s.mesh.position.set(x * back, y * back, -3.2 + splatAt * .001)
+    s.mesh.position.set(x * back, sink + (y - sink) * back, -3.2 + splatAt * .001)
     s.mesh.rotation.z = Math.random() * TAU
     s.mesh.material.map = blots[splatAt % 4]
     s.mesh.material.color.setHex(colour)
-    s.mesh.material.needsUpdate = true
     for (let i = 0; i < n; i++) {
       const p = drop[dropAt = (dropAt + 1) % DROPS], a = Math.random() * TAU, v = 1.5 + Math.random() * 5
       Object.assign(p, { x: x + Math.cos(a) * size * .3, y: y + Math.sin(a) * size * .3, z: Math.random() * .8, vx: Math.cos(a) * v + dx * 3, vy: Math.sin(a) * v + dy * 3 + 1.6, vz: (Math.random() - .3) * 3, life: .5 + Math.random() * .6, size: size * (.04 + Math.random() * .09) })
@@ -250,9 +238,20 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     }
   }
 
-  const engine: Engine = { hud, over: null, thumb: null, frame, begin, press: () => {}, release, resize, dispose }
+  // Halos come and go. One that is never seen keeps their shader from being thrown away with the last of them.
+  const keeper = new T.Sprite(new T.SpriteMaterial({ map: burst, transparent: true, depthWrite: false }))
+  keeper.visible = false
+  scene.add(keeper)
+  drops.setColorAt(0, new T.Color())
+  const ready = () => {
+    const show = Object.values(pantry).map(p => new T.Mesh(p.whole, p.paint)), clear = () => scene.remove(...show)
+    show.push(new T.Mesh(pantry.apple.whole, [goldPaint, pantry.apple.paint[1], goldPaint]))
+    scene.add(...show)
+    return storm.ready(camera, () => { clear(); frame(0, 'still') }).finally(clear)
+  }
+  const engine: Engine = { hud, over: null, thumb: null, ready, frame, begin, press: () => {}, release, resize, dispose }
   let things: Thing[] = [], waiting: { wait: number; name: Name; x: number; vx: number; high: number }[] = [], halfW = 5, halfH = 4, px = 1, live = false, clock = 0, left = 60, gap = 1, meter = 0, fever = 0, ice = 0, twice = 0, streak = 0, best = 0, cuts = 0, banner = 0, shake = 0, stop = 0, plan: number[] = [], order: Treat[] = [], hadGiant = false, finale = false, swing = { n: 0, at: -9, x: 0, y: 0 }, slashed = 0, demoCut = 0, hour = 0, night = 0, bombs = 0, ticket: { name: Name; have: number; need: number; time: number } | null = null, ticketWait = 5, given = 0
-  const career = new Career('slice', missions), hue = new T.Color()
+  const career = new Career('slice', missions)
   const mission = (id: string, n: number, best = false) => {
     const done = live || id === 'clean' || id === 'score' ? career.count(id, n, best) : null
     if (!done) return
@@ -266,7 +265,8 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     // Now and then one of them is solid gold.
     const gold = live && !giant && foods.includes(name) && Math.random() < .035, paint = gold ? [goldPaint, pantry[name].paint[1], goldPaint] : pantry[name].paint
     const f = larder[name], big = giant ? 2.15 : halfW < 3.4 ? .92 : 1, mesh = new T.Mesh(pantry[name].whole, paint), r = f.size * big, y = -halfH - r
-    mesh.castShadow = true
+    mesh.castShadow = mesh.receiveShadow = true
+    storm.land(mesh)
     mesh.scale.setScalar(big)
     mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6)
     scene.add(mesh)
@@ -318,13 +318,13 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       c.divideScalar(count)
       for (const list of parts) for (let j = 0; j < list.length; j += 8) { list[j] -= c.x; list[j + 1] -= c.y; list[j + 2] -= c.z }
       const g = shape(parts), mesh = new T.Mesh(g, t.paint), side = i ? -1 : 1
-      g.computeBoundingSphere()
       mesh.quaternion.copy(t.mesh.quaternion)
       mesh.scale.copy(t.mesh.scale)
-      mesh.castShadow = true
+      mesh.castShadow = mesh.receiveShadow = true
+      storm.land(mesh)
       scene.add(mesh)
       c.multiplyScalar(k).applyQuaternion(mesh.quaternion)
-      things.push({ name: t.name, mesh, parts, r: g.boundingSphere!.radius * k, x: t.x + c.x, y: t.y + c.y, vx: t.vx * .7 + n.x * side * 2.1 + way.x * 1.1, vy: Math.max(t.vy * .5, -1) + n.y * side * 2.1 + way.y * 1.1 + 1.5, axis: way, spin: side * (3.4 + Math.random() * 2.6), depth: t.depth + 1, safe: .2, paint: t.paint })
+      things.push({ name: t.name, mesh, parts, r: reach(parts) * k, x: t.x + c.x, y: t.y + c.y, vx: t.vx * .7 + n.x * side * 2.1 + way.x * 1.1, vy: Math.max(t.vy * .5, -1) + n.y * side * 2.1 + way.y * 1.1 + 1.5, axis: way, spin: side * (3.4 + Math.random() * 2.6), depth: t.depth + 1, safe: .2, paint: t.paint })
     })
   }
 
@@ -526,6 +526,9 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
         t.y += t.vy * step
       }
       t.mesh.position.set(t.x, t.y, t.depth ? .4 : 0)
+      const wet = t.y - t.r * .4 < storm.tide
+      if (t.wet !== undefined && wet !== t.wet && look.water) spout(t.x, t.r)
+      t.wet = wet
       t.mesh.quaternion.premultiply(q1.setFromAxisAngle(t.axis, t.spin * step))
       if (t.halo) { t.halo.position.set(t.x, t.y, -.9); t.halo.material.rotation = clock * (t.name === 'bomb' ? 3 : 1.1); if (t.name === 'bomb' && Math.random() < dt * 60) { const p = drop[dropAt = (dropAt + 1) % DROPS]; v1.set(-.42, 1.32, 0).multiplyScalar(t.r).applyQuaternion(t.mesh.quaternion); Object.assign(p, { x: t.x + v1.x, y: t.y + v1.y, z: v1.z, vx: (Math.random() - .5) * 3, vy: Math.random() * 3, vz: 1, life: .3, size: .05 }); p.colour.setHex(Math.random() < .5 ? 0xffc93d : 0xff6a2a) } }
       if (demo && !t.depth && t.vy < .6 && t.y > -halfH * .4 && clock - demoCut > .16) {
@@ -555,21 +558,19 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     drops.count = n
     drops.instanceMatrix.needsUpdate = true
     if (drops.instanceColor) drops.instanceColor.needsUpdate = true
-    for (const s of splats) if (s.mesh.visible) { s.age += dt; const t = Math.min(1, s.age / .13); s.mesh.scale.set(s.size * (1 - (1 - t) ** 3), s.size * (1 - (1 - t) ** 3) * (1 + Math.min(.16, s.age * .03)), 1); s.mesh.material.opacity = .82 * clamp((4.6 - s.age) / 2.4, 0, 1); if (s.age > 4.6) s.mesh.visible = false }
+    for (const s of splats) if (s.mesh.visible) { s.age += dt; const t = Math.min(1, s.age / .13); s.mesh.scale.set(s.size * (1 - (1 - t) ** 3), s.size * (1 - (1 - t) ** 3) * (1 + Math.min(.16, s.age * .03)), 1); s.mesh.material.opacity = .7 * clamp((4.6 - s.age) / 2.4, 0, 1); if (s.age > 4.6) s.mesh.visible = false }
     petal.forEach((p, i) => { p.y -= dt * .055 * p.s; p.x += dt * .022 * p.s; if (p.y < -.1) { p.y = 1.1; p.x = Math.random() * 1.2 - .3 } petals.setMatrixAt(i, m4.compose(v1.set((p.x * 2 - 1) * halfW * 1.3 + Math.sin(clock + p.a) * .3, (p.y * 2 - 1) * halfH * 1.2, p.z), q1.setFromEuler(new T.Euler(clock * p.s + p.a, p.a, clock * .8 * p.s)), v2.setScalar(p.s))) })
     petals.instanceMatrix.needsUpdate = true
-    // The light follows the hour, and lanterns rise once it is dark.
-    ;(paper.material as T.MeshBasicMaterial).color.lerp(hue.setHex(hours[hour][2]), ease(dt, 1.2))
-    for (const m of seas) (m.material as T.MeshBasicMaterial).color.copy((paper.material as T.MeshBasicMaterial).color)
+    // The storm takes on the colour of the hour, and lanterns rise once it is dark.
+    storm.sky.set(skies[hour], ease(dt, 1.2))
     night = lerp(night, hour === 2 ? 1 : 0, ease(dt, .9))
-    lamp.intensity = 2.3 - night * .5
+    lamp.intensity = (look.sky ? 1.25 : 2.6) * (1 - night * .25)
     lanterns.count = night > .02 ? lantern.length : 0
     if (lanterns.count) {
       lantern.forEach((l, i) => { l.y = (l.y + dt * .022 * l.s) % 1.2; lanterns.setMatrixAt(i, m4.compose(v1.set((l.x * 2 - 1) * halfW * 1.15 + Math.sin(clock * .7 + i) * .2, (l.y * 2.4 - 1.3) * halfH, l.z), q1.identity(), v2.setScalar(l.s * Math.min(1, night * 1.4)))) })
       lanterns.instanceMatrix.needsUpdate = true
     }
     petals.visible = !calm
-    seas.forEach((m, i) => { const map = (m.material as T.MeshBasicMaterial).map!; map.offset.x = clock * (i ? .012 : -.008) + (i ? .3 : 0); m.position.y = m.userData.y + Math.sin(clock * (i ? 1.1 : .8)) * .06 })
   }
 
   function frame(dt: number, phase: 'demo' | 'live' | 'still') {
@@ -582,7 +583,7 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     shake = Math.max(0, shake - real * 2.2)
     const s = calm ? 0 : shake
     camera.position.x = (Math.random() - .5) * s * .35
-    camera.position.y = (Math.random() - .5) * s * .35
+    camera.position.y = (Math.random() - .5) * s * .35 + sink
     if (!demo) {
       hud.chips = [{ icon: 'time', text: `${Math.ceil(left)}s`, low: left <= 10 }]
       if (twice > 0) hud.chips.push({ icon: 'bolt', text: 'x2' })
@@ -591,15 +592,15 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       hud.ticket = ticket && !engine.over ? { text: `${ticket.need} ${plural[ticket.name]}`, have: ticket.have, need: ticket.need, time: Math.round(ticket.time / 11 * 40) / 40, tone: `#${larder[ticket.name].juice.toString(16).padStart(6, '0')}` } : null
       hud.bars = [{ label: fever > 0 ? 'Frenzy!' : 'Frenzy', value: Math.round(meter * 40) / 40, tone: fever > 0 ? '#ff9f1c' : '#e2342c' }]
     }
-    renderer.render(scene, camera)
+    shore.frame(storm.time)
+    camera.updateMatrixWorld()
+    storm.frame(dt, v1.set(0, sink, 0), camera)
+    storm.render(camera)
     blade(dt)
-    if (real > .03 && quality > .5 && ++late > 45) { late = 0; quality *= .84; resize() } else if (real < .02) late = Math.max(0, late - 1)
+    storm.pace.sample(real)
   }
-  let quality = 1, late = 0
   function resize() {
     const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight), ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt(2_900_000 / (w * h))), tan = Math.tan(FOV * Math.PI / 360)
-    renderer.setPixelRatio(ratio * quality)
-    renderer.setSize(w, h, false)
     overlay.width = Math.round(w * ratio)
     overlay.height = Math.round(h * ratio)
     camera.aspect = w / h
@@ -608,8 +609,12 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     halfH = tan * camera.position.z
     halfW = halfH * camera.aspect
     px = h / 2 / halfH
-    for (const m of [paper, dusk]) { const reach = tan * (camera.position.z - m.position.z), k = Math.max(reach * 2 * camera.aspect / 1.5, reach * 2) * 1.05; m.scale.set(k * 1.5, k, 1) }
-    seas.forEach((m, i) => { const reach = tan * (camera.position.z - m.position.z), high = reach * (i ? .3 : .42), wide = reach * 2 * camera.aspect * 1.12; m.scale.set(wide, high, 1); m.userData.y = -reach + high * (i ? .36 : .52); (m.material as T.MeshBasicMaterial).map!.repeat.x = wide / (high * 4) })
+    sink = -halfH * .33
+    camera.projectionMatrix.elements[9] = -sink / halfH
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+    storm.tide = -halfH * .86
+    shore.place(halfW, halfH, camera.position.z, storm.tide)
+    storm.resize(w, h, ratio)
   }
   function dispose() {
     off.forEach(run => run())
@@ -619,7 +624,8 @@ export const slice: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     scene.traverse(node => { const mesh = node as T.Mesh; mesh.geometry?.dispose(); for (const m of [mesh.material].flat()) if (m) { (m as T.MeshBasicMaterial).map?.dispose(); m.dispose() } })
     blots.forEach(b => b.dispose())
     burst.dispose()
-    glow.dispose()
+    shore.map.dispose()
+    storm.dispose()
     renderer.dispose()
     renderer.forceContextLoss()
   }

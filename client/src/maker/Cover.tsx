@@ -72,14 +72,14 @@ export function Poster({ doc, id, src }: { doc: Creation; id?: string; src?: str
 // The game plays itself behind its title until someone takes over.
 export function LiveCover({ doc, id, src, active, bottom = 190 }: { doc: Creation; id?: string; src?: string; active: boolean; bottom?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const [shown, show] = useState(false)
+  const [shown, show] = useState(false), [tries, again] = useState(0)
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches
   const playing = active && !still
   useEffect(() => {
     if (!playing) return
     let alive = true, frame = 0, view: View | null = null
     const observer = new ResizeObserver(() => view?.resize())
-    const wait = setTimeout(() => void preload(artOf(doc)).then(() => openView(canvas.current!, doc, { insets: { top: 40, bottom } })).then(made => {
+    const wait = setTimeout(() => void preload(artOf(doc)).then(() => openView(canvas.current!, tries ? { ...doc, view: 'flat' } : doc, { insets: { top: 40, bottom } })).then(made => {
       if (!alive) return made.dispose()
       view = made
       observer.observe(canvas.current!)
@@ -98,7 +98,7 @@ export function LiveCover({ doc, id, src, active, bottom = 190 }: { doc: Creatio
       }
       frame = requestAnimationFrame(tick)
       show(true)
-    }).catch(() => {}), 260)
+    }).catch(() => { if (alive && !tries) again(1) }), 260)
     return () => {
       alive = false
       clearTimeout(wait)
@@ -107,9 +107,9 @@ export function LiveCover({ doc, id, src, active, bottom = 190 }: { doc: Creatio
       view?.dispose()
       show(false)
     }
-  }, [doc, playing, bottom])
+  }, [doc, playing, bottom, tries])
   return <div className="mk-live">
     <Poster doc={doc} id={id} src={src}/>
-    {playing && <canvas key={doc.view === 'flat' ? '2d' : '3d'} ref={canvas} className={shown ? 'on' : ''}/>}
+    {playing && <canvas key={tries} ref={canvas} className={shown ? 'on' : ''}/>}
   </div>
 }

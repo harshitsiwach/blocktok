@@ -1,5 +1,8 @@
 import * as T from 'three'
 import { shipCosts } from '../../../shared/progress.ts'
+import { measure } from '../storm/parts.ts'
+import type { Storm } from '../storm/storm.ts'
+import type { Recipe } from '../storm/surface.ts'
 import { drive, flare } from './drive.ts'
 
 export const ships = [
@@ -63,7 +66,7 @@ class Panels {
   }
 }
 
-function canopy() {
+function canopy(storm?: Storm) {
   const glass = new Panels()
   const sections = [[-3.72, .42, .08, .06], [-2.99, .54, .45, .32], [-1.44, .66, .68, .74],
     [-.76, .68, .72, .8], [.18, .69, .64, .62], [.53, .72, .53, .41]]
@@ -72,6 +75,7 @@ function canopy() {
     return [Math.cos(a) * w, y + h * Math.sin(a), z]
   }))
   glass.loft(rings, 0)
+  if (storm) return new T.Mesh(measure(glass.geometry()), storm.surfaces.plain({ color: 0x0b1f3c, roughness: .04, metalness: .75, side: T.DoubleSide }))
   const material = new T.ShaderMaterial({
     side: T.DoubleSide,
     vertexShader: `
@@ -100,7 +104,7 @@ function canopy() {
   return new T.Mesh(glass.geometry(), material)
 }
 
-function graphics(index: number, group: T.Group) {
+function graphics(index: number, group: T.Group, storm?: Storm) {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 256
@@ -120,7 +124,7 @@ function graphics(index: number, group: T.Group) {
   ctx.fillRect(13, 222, 470, 8)
   const map = new T.CanvasTexture(canvas)
   map.anisotropy = 8
-  const material = new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false })
+  const material = storm ? storm.surfaces.plain({ map, transparent: true, depthWrite: false, roughness: .4 }) : new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false })
   for (const s of [-1, 1]) {
     const mark = new T.Mesh(new T.PlaneGeometry(1.02, .51), material)
     mark.rotation.order = 'YXZ'
@@ -130,7 +134,10 @@ function graphics(index: number, group: T.Group) {
   }
 }
 
-export function createCraft(index: number, glow: T.Texture) {
+// Painted panels over metal. Nearly white, because every panel brings its own colour.
+const hull: Recipe = { low: 0xc6c8cc, high: 0xfbfbfc, groove: 0x4c5058, grid: 'panels', cells: [4, 4], gap: .012, deep: .16, bumps: [22, .05], rivets: .22, scratches: .7, wear: .55, dirt: .4, rough: [.3, .16], metal: [.3, .5], seed: 61 }
+
+export function createCraft(index: number, glow: T.Texture, storm?: Storm) {
   const group = new T.Group()
   const { body, trim, edge, glow: jet } = ships[index]
   const shell = new Panels(), lights = new Panels()
@@ -245,11 +252,11 @@ export function createCraft(index: number, glow: T.Texture) {
       shell.face(carbon,p(.598,-.15,-.52),p(.598,.15,-.52),p(.528,.201,-.04),p(.528,-.201,-.04))
     }
   }
-  const finish = new T.MeshStandardMaterial({
+  const finish = storm ? storm.surfaces.wear(hull, { tile: 3.4, vertexColors: true, side: T.DoubleSide, clear: .5 }) : new T.MeshStandardMaterial({
     vertexColors: true, metalness: .32, roughness: .315, side: T.DoubleSide,
   })
-  group.add(new T.Mesh(shell.geometry(), finish), canopy(),
+  group.add(new T.Mesh(storm ? measure(shell.geometry()) : shell.geometry(), finish), canopy(storm),
     new T.Mesh(lights.geometry(), new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })))
-  graphics(index, group)
+  graphics(index, group, storm)
   return { group, update: drive(group, glow, jet) }
 }

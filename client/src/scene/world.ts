@@ -1,15 +1,16 @@
 import * as T from 'three'
-import type { Flight } from '../../../shared/flight.ts'
+import { Flight } from '../../../shared/flight.ts'
 import { Course } from './course.ts'
 import { createCraft } from './craft.ts'
 import { flareTexture } from './drive.ts'
 import { LiteView } from './lite.ts'
 
-const options: WebGLContextAttributes = { alpha: true, antialias: true, powerPreference: 'high-performance' }
-export type View = Pick<World, 'motion' | 'changeShip' | 'menu' | 'race' | 'dispose'> & { course?: Course }
+const options: WebGLContextAttributes = { alpha: true, antialias: false, powerPreference: 'high-performance' }
+export type View = Pick<World, 'motion' | 'changeShip' | 'menu' | 'race' | 'dispose'> & { course?: Course; ready?: () => Promise<number> }
 
-export function createView(canvas: HTMLCanvasElement): View {
-  const context = canvas.getContext('webgl2', options)
+// `plain` asks for the drawn version, which needs no graphics card.
+export function createView(canvas: HTMLCanvasElement, plain = false): View {
+  const context = plain ? null : canvas.getContext('webgl2', options)
   return context ? new World(canvas, context) : new LiteView(canvas)
 }
 
@@ -18,9 +19,9 @@ export class World {
   readonly scene = new T.Scene()
   readonly glow = flareTexture()
   readonly lobby = new T.OrthographicCamera(-10, 10, 6, -6, .1, 100)
-  readonly course = new Course(this.glow)
+  readonly course: Course
   private crafts = new Map<number, ReturnType<typeof createCraft>>()
-  private ship = this.getShip(0)
+  private ship: ReturnType<typeof createCraft>
   private clock = 0
   private appear = 1
   private pointer = new T.Vector2()
@@ -29,6 +30,8 @@ export class World {
 
   constructor(canvas: HTMLCanvasElement, context?: WebGL2RenderingContext) {
     this.renderer = new T.WebGLRenderer({ canvas, context, ...options })
+    this.course = new Course(this.renderer, this.glow)
+    this.ship = this.getShip(0)
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = T.PCFShadowMap
     const sunlight = new T.DirectionalLight(0xffecdd, 2.55)
@@ -43,7 +46,7 @@ export class World {
     const bounce = new T.DirectionalLight(0x619cff, 2.5)
     bounce.position.set(1, 1, 5)
     this.scene.add(new T.HemisphereLight(0xd5e3ff, 0xa582e0, 1.46), sunlight, rim, bounce,
-      this.ship.group, this.course.root)
+      this.ship.group)
     this.lobby.position.set(11, 7.9, 7.25)
     this.lobby.lookAt(0, 0, 0)
     this.lobby.rotateZ(-.156)
@@ -54,7 +57,7 @@ export class World {
 
   private getShip(index: number) {
     if (!this.crafts.has(index)) {
-      const craft = createCraft(index, this.glow)
+      const craft = createCraft(index, this.glow, this.course.storm)
       craft.group.children[0].castShadow = craft.group.children[0].receiveShadow = true
       craft.group.children[1].castShadow = true
       this.crafts.set(index, craft)
@@ -65,7 +68,7 @@ export class World {
   changeShip(index: number) {
     const next = this.getShip(index)
     if (next === this.ship) return
-    this.scene.remove(this.ship.group)
+    this.ship.group.removeFromParent()
     this.ship = next
     this.scene.add(next.group)
     this.appear = 0
@@ -78,8 +81,7 @@ export class World {
 
   private resize = () => {
     const w = innerWidth, h = innerHeight, aspect = w/h
-    this.renderer.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(3200000 / (w*h))))
-    this.renderer.setSize(w, h, false)
+    this.course.storm.resize(w, h, Math.min(2, devicePixelRatio, Math.sqrt(3200000 / (w*h))))
     const portrait = aspect < 1.02
     const pixels = portrait ? Math.min(w * .87, h * .575) : Math.min(w * .476, h * .93)
     const width = 10.95 * w / pixels, height = width / aspect
@@ -89,8 +91,15 @@ export class World {
     this.lobby.updateProjectionMatrix()
   }
 
+  // Draws the whole course once before the countdown.
+  ready() {
+    const still = new Flight(1)
+    this.course.scene.add(this.ship.group)
+    return this.course.ready(() => { this.course.render(still, this.ship.group, 0, true); this.course.draw(0) })
+  }
+
   menu(dt: number) {
-    this.course.root.visible = false
+    if (this.ship.group.parent !== this.scene) this.scene.add(this.ship.group)
     this.clock += dt
     const t = this.motion ? this.clock : 0
     this.pointer.lerp(this.cursor, 1 - Math.exp(-dt*3))
@@ -108,16 +117,16 @@ export class World {
   }
 
   race(f: Flight, dt: number) {
-    this.course.root.visible = true
     this.clock += dt
     const power = this.course.render(f, this.ship.group, dt, this.motion)
     this.ship.update(this.clock, true, power)
-    this.renderer.render(this.scene, this.course.camera)
+    this.course.draw(dt)
   }
 
   dispose() {
     window.removeEventListener('resize', this.resize)
     window.removeEventListener('pointermove', this.mouse)
+    this.course.dispose()
     for (const craft of this.crafts.values()) this.scene.add(craft.group)
     this.scene.traverse(obj => {
       if (obj instanceof T.Mesh || obj instanceof T.Sprite) {

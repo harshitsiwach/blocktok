@@ -7,6 +7,7 @@ import { World } from '../../../shared/maker/engine.ts'
 import { pilot } from '../../../shared/maker/pilot.ts'
 import { Journey, Recorder, snap } from '../../../shared/maker/replay.ts'
 import { preference, setPreference } from '../options.ts'
+import { canBuild, giveUp, PATIENCE } from '../storm/able.ts'
 import { preload } from './art.ts'
 import { Controls, hasAction, hasJump, howToPlay, needsStick, type Stick } from './controls.ts'
 import { FlatView, type View } from './flat.ts'
@@ -21,9 +22,19 @@ export const artOf = (doc: Creation) => [...new Set([doc.hero.art, doc.hero.shot
 export const freshSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 
 export async function openView(canvas: HTMLCanvasElement, doc: Creation, options: ConstructorParameters<typeof FlatView>[1]): Promise<View> {
-  if (doc.view === 'flat') return new FlatView(canvas, options)
-  const { SolidView } = await import('./solid.ts')
-  return new SolidView(canvas, doc, options)
+  // Without 3D graphics a flat game is still drawn, as a painting. Anything else has to be turned into a flat one first.
+  if (!canBuild()) { if (doc.view === 'flat') return new FlatView(canvas, options); throw new Error('This needs 3D graphics') }
+  const { Diorama } = await import('./diorama.ts')
+  let view: InstanceType<typeof Diorama> | undefined
+  try {
+    view = new Diorama(canvas, doc, options)
+    if (await view.ready() > (doc.view === 'flat' ? PATIENCE : PATIENCE * 3)) throw new Error('Too slow here')
+    return view
+  } catch (e) {
+    view?.dispose()
+    giveUp()
+    throw e
+  }
 }
 
 const powerName: Record<Power, string> = { none: '', shoot: 'Fire', spread: 'Fire', slash: 'Slash', dash: 'Dash', bomb: 'Bomb', blink: 'Blink', boomerang: 'Throw' }
@@ -102,7 +113,7 @@ export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabe
       go('ready')
       if (state.next) launch(state.next.seed)
       else if (auto) void start()
-    }).catch(() => { if (alive) { if (doc.view === 'flat') go('ready'); else setFallback(true) } })
+    }).catch(() => { if (alive) { if (fallback) go('ready'); else setFallback(true) } })
 
     function drain(world: World, quiet: boolean) {
       for (const m of world.moments) {
@@ -271,7 +282,7 @@ export function Player({ doc: original, by, best = 0, test, auto, exit, exitLabe
   })
   const playing = phase === 'playing' || phase === 'ending' || phase === 'between'
   return <section className={`mk-player ${phase}`} ref={root} aria-label={doc.title} style={{ '--tone': doc.look.block } as CSSProperties}>
-    <canvas key={`${doc.view === 'flat' ? '2d' : '3d'} ${level}`} ref={canvas}/>
+    <canvas key={`${fallback ? 'painted' : 'built'} ${level}`} ref={canvas}/>
     {hits > 0 && playing && <i className="mk-ouch" key={hits}/>}
     {phase === 'loading' && <div className="mk-loading" role="status"><span/><span/><span/><b>{level ? `Level ${level + 1}` : `Loading ${doc.title}`}</b></div>}
 

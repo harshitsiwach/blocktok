@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { Heart, Layers3, MoveHorizontal, Pointer, Target } from 'lucide-react'
 import type { Simulation } from '../../../shared/arcade.ts'
 import { beatKeys } from '../../../shared/games/beat.ts'
@@ -6,6 +6,8 @@ import { SHOT_RANGE } from '../../../shared/games/hoops.ts'
 import { COLS, ROWS } from '../../../shared/games/reef.ts'
 import type { Session } from '../session.ts'
 import { drawBeat, padColors } from './beat.ts'
+import { canBuild, giveUp } from '../storm/able.ts'
+import { openField, type Field } from './field.ts'
 import { courtScale, drawHoops } from './hoops.ts'
 import { drawReef, reefCell } from './reef.ts'
 import { drawStack } from './stack.ts'
@@ -85,9 +87,25 @@ function Shoot({ session }: { session: Session }) {
 }
 
 export function Playfield({ session, game }: Props) {
-  const canvas = useRef<HTMLCanvasElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null), [painted, paint] = useState(() => !canBuild())
   useLayoutEffect(() => {
     const el = canvas.current!
+    // The full scene needs a graphics card. Everywhere else the game is painted flat, with the same rules in the same places.
+    if (!painted) {
+      let field: Field | null = null, gone = false
+      session.waiting = true
+      const observer = new ResizeObserver(() => field?.resize(Math.max(1, el.clientWidth), Math.max(1, el.clientHeight)))
+      openField(el, game, session).then(made => {
+        if (gone) return made.dispose()
+        field = made
+        observer.observe(el)
+        session.draw = made.draw
+        session.waiting = false
+        el.classList.add('ready')
+      }).catch(() => { giveUp(); if (!gone) { session.waiting = false; paint(true) } })
+      return () => { gone = true; observer.disconnect(); session.draw = undefined; field?.dispose() }
+    }
+    el.classList.add('ready')
     const c = el.getContext('2d')!
     const sprite = new Image()
     let width: number, height: number
@@ -122,14 +140,14 @@ export function Playfield({ session, game }: Props) {
       observer.disconnect()
       session.draw = undefined
     }
-  },[game,session])
+  },[game,session,painted])
 
   function cell(e: PointerEvent<HTMLCanvasElement>) {
     const { left, top, width, height } = e.currentTarget.getBoundingClientRect()
     return reefCell(width,height,e.clientX-left,e.clientY-top)
   }
   return <>
-    <canvas ref={canvas} className="field" aria-label={`${game.kind} play area`}
+    <canvas key={painted ? 'painted' : 'built'} ref={canvas} className="field" aria-label={`${game.kind} play area`}
       onPointerDown={e => {
         e.currentTarget.setPointerCapture(e.pointerId)
         if (game.kind === 'reef') session.cursor = cell(e)

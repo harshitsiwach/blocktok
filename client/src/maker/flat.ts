@@ -69,45 +69,20 @@ export function announce(popups: Popups, m: Moment) {
   else if (m.kind === 'miss' && m.n === 0) popups.add(m.x, m.y, 'Miss', false, '#ff9fb0')
 }
 
-export class FlatView implements View {
-  readonly canvas: HTMLCanvasElement
+// Which part of a level is in the picture, and how big a tile is. Every way of drawing a flat game frames it with this.
+export class Framing {
   readonly options: ViewOptions
   scale = 40
   x = 0
   y = 0
   zoom = 1
-  private c: CanvasRenderingContext2D
-  private w = 1
-  private h = 1
-  private ratio = 1
-  private time = 0
-  private shake = 0
-  private squash = 1
-  private bits: Bit[] = []
-  private drops: { x: number; y: number; s: number; p: number }[] = []
-  private readonly popups = new Popups()
-  private readonly seen = new Map<number, number>()
-  private trail: { x: number; y: number; t: number }[] = []
-  private settled = false
+  w = 1
+  h = 1
+  // Once it has found the hero the camera glides. Until then it jumps straight there.
+  settled = false
+  constructor(options: ViewOptions = {}) { this.options = options }
 
-  constructor(canvas: HTMLCanvasElement, options: ViewOptions = {}) {
-    this.canvas = canvas
-    this.options = options
-    this.c = canvas.getContext('2d')!
-    this.resize()
-  }
-
-  resize() {
-    const { clientWidth, clientHeight } = this.canvas
-    this.w = Math.max(1, clientWidth)
-    this.h = Math.max(1, clientHeight)
-    this.ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt(2_600_000 / (this.w * this.h)))
-    this.canvas.width = Math.round(this.w * this.ratio)
-    this.canvas.height = Math.round(this.h * this.ratio)
-  }
-  dispose() { this.bits = [] }
-
-  private place(px: number, py: number): [number, number] { return [(px - this.x) * this.scale + this.w / 2, (py - this.y) * this.scale + this.h / 2] }
+  place(px: number, py: number): [number, number] { return [(px - this.x) * this.scale + this.w / 2, (py - this.y) * this.scale + this.h / 2] }
   toWorld(px: number, py: number): [number, number] { return [(px - this.w / 2) / this.scale + this.x, (py - this.h / 2) / this.scale + this.y] }
 
   fit(doc: Creation) {
@@ -122,7 +97,7 @@ export class FlatView implements View {
     return { fixed: false, scale: Math.max(22, Math.min(110, tall ? Math.min(this.w / 10.2, this.h / 12) : Math.min(this.w / 15, this.h / 11.5)) * (this.options.still ? 1.4 : 1)), shift: 0 }
   }
 
-  private camera(world: World, dt: number) {
+  follow(world: World, dt: number) {
     const { doc, hero } = world, { fixed, scale, shift } = this.fit(doc), { bottom = 0 } = this.options.insets ?? {}
     if (this.options.edit) return
     if (fixed) { this.scale = scale; this.x = doc.w / 2; this.y = doc.h / 2 - shift / scale; return }
@@ -139,6 +114,37 @@ export class FlatView implements View {
     this.x += (tx - this.x) * k
     this.y += (ty - this.y) * k
   }
+}
+
+export class FlatView extends Framing implements View {
+  readonly canvas: HTMLCanvasElement
+  private c: CanvasRenderingContext2D
+  private ratio = 1
+  private time = 0
+  private shake = 0
+  private squash = 1
+  private bits: Bit[] = []
+  private drops: { x: number; y: number; s: number; p: number }[] = []
+  private readonly popups = new Popups()
+  private readonly seen = new Map<number, number>()
+  private trail: { x: number; y: number; t: number }[] = []
+
+  constructor(canvas: HTMLCanvasElement, options: ViewOptions = {}) {
+    super(options)
+    this.canvas = canvas
+    this.c = canvas.getContext('2d')!
+    this.resize()
+  }
+
+  resize() {
+    const { clientWidth, clientHeight } = this.canvas
+    this.w = Math.max(1, clientWidth)
+    this.h = Math.max(1, clientHeight)
+    this.ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt(2_600_000 / (this.w * this.h)))
+    this.canvas.width = Math.round(this.w * this.ratio)
+    this.canvas.height = Math.round(this.h * this.ratio)
+  }
+  dispose() { this.bits = [] }
 
   burst(m: Moment, world: World) {
     const { x, y } = m, spray = (n: number, colours: string[], speed: number, shape: Bit['shape'], size = .14, pull = 9, life = .6) => {
@@ -199,7 +205,7 @@ export class FlatView implements View {
     this.time += dt
     this.shake = Math.max(0, this.shake - dt * 1.6)
     this.squash += (1 - this.squash) * Math.min(1, dt * 11)
-    this.camera(world, dt)
+    this.follow(world, dt)
     const S = this.scale, scenic = side || doc.control === 'slide' || doc.control === 'tap', dark = isDark(look), k = skin(look, side), crisp = look.style === 'pixel' || look.style === 'lcd'
     c.setTransform(this.ratio, 0, 0, this.ratio, 0, 0)
     if (this.shake > 0 && options.motion !== false) c.translate(Math.sin(this.time * 71) * this.shake * 17, Math.cos(this.time * 83) * this.shake * 13)

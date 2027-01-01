@@ -1,7 +1,10 @@
 import * as T from 'three'
 import { clamp, ease, lerp, newHud, Pad, turn, type Build, type Engine } from './engine.ts'
 import { Career } from './career.ts'
-import { buildForms, missions, Motes, outfits, type Kind } from './powderKit.ts'
+import { look } from '../storm/air.ts'
+import { Storm } from '../storm/storm.ts'
+import { missions, Motes, outfits, type Kind } from './powderKit.ts'
+import { clearDay, dressRider, forms as shapes, range, snowfall, storms } from './powderWorld.ts'
 
 const CHUNK = 44, SIDE = 17, ROW = 3, ROWS = 92, COLS = 43, TAU = Math.PI * 2
 interface Item { kind: Kind; x: number; s: number; y: number; r: number; turn: number; size: number; gone: boolean; close: boolean; hit?: boolean; v?: number; vx?: number; lane?: number; to?: { x: number; y: number; s: number } }
@@ -17,10 +20,10 @@ const hours: [name: string, top: number, low: number, sun: number, snow: number,
 ]
 
 export const powder: Build = ({ root, canvas, sound, touch, calm }): Engine => {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
-  const scene = new T.Scene(), camera = new T.PerspectiveCamera(70, 1, .1, 520), hud = newHud(), pad = new Pad(root, { split: .55 })
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(70, 1, .1, 1300), hud = newHud(), pad = new Pad(root, { split: .55 })
   scene.fog = new T.Fog(0xcfeeff, 60, 250)
   const sky = new T.HemisphereLight(0xdff1ff, 0x8aa6d8, 1.5), sun = new T.DirectionalLight(0xffffff, 2.6)
   sun.castShadow = true
@@ -28,44 +31,19 @@ export const powder: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 34, bottom: -20, near: 1, far: 110 })
   sun.shadow.normalBias = .06
   scene.add(sky, sun, sun.target)
-  const v1 = new T.Vector3(), v2 = new T.Vector3(), v3 = new T.Vector3(), q = new T.Quaternion(), m4 = new T.Matrix4(), c1 = new T.Color(), c2 = new T.Color(), e1 = new T.Euler()
+  const v1 = new T.Vector3(), v2 = new T.Vector3(), v3 = new T.Vector3(), q = new T.Quaternion(), m4 = new T.Matrix4(), c1 = new T.Color(), e1 = new T.Euler()
 
-  const dome = new T.Mesh(new T.SphereGeometry(400, 30, 18), new T.ShaderMaterial({
-    side: T.BackSide, depthWrite: false, fog: false, uniforms: { top: { value: new T.Color() }, low: { value: new T.Color() }, sun: { value: new T.Color() }, night: { value: 0 }, t: { value: 0 } },
-    vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: `uniform vec3 top, low, sun; uniform float night, t; varying vec3 p; float h(vec2 v){ return fract(sin(dot(v,vec2(12.9898,78.233)))*43758.5453); }
-      float n(vec2 v){ vec2 i=floor(v),f=fract(v); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y); }
-      void main(){ vec3 d = normalize(p); vec3 c = mix(low, top, smoothstep(-.24,.5,d.y)); vec3 s = normalize(vec3(-.42,.16,-1.)); float a = distance(d,s); c += sun * (.55*smoothstep(.6,.0,a)) + sun * smoothstep(.058,.052,a);
-      vec2 g = floor(vec2(atan(d.z,d.x)*140., d.y*150.)); c += step(.995,h(g)) * night * smoothstep(.02,.3,d.y);
-      float band = n(vec2(atan(d.x,-d.z)*3.+t*.05, 1.)) ; float aur = smoothstep(.16,.0,abs(d.y-.27-band*.2)) * n(vec2(atan(d.x,-d.z)*24., d.y*3.+t*.2)); c += aur * night * vec3(.12,.85,.5);
-      float cl = smoothstep(.52,.8,n(d.xz/(d.y+.32)*2.4+t*.01)*.65+n(d.xz/(d.y+.32)*6.)*.35) * smoothstep(-.02,.18,d.y); c = mix(c, mix(low,vec3(1.),.5), cl*.6*(1.-night)); gl_FragColor = vec4(c,1.); }`,
-  }))
-  scene.add(dome)
-  const peaks = new T.Group(), peakPaint = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false })
-  for (let i = 0; i < 22; i++) {
-    const g = new T.ConeGeometry(34 + (i * 29 % 34), 60 + (i * 47 % 62), 5, 5), p = g.attributes.position, tints = new Float32Array(p.count * 3), high = 60 + (i * 47 % 62)
-    for (let k = 0; k < p.count; k++) { const y = p.getY(k) / high + .5; if (y > .02 && y < .98) p.setXYZ(k, p.getX(k) * (1 + Math.sin(k * 7 + i) * .22), p.getY(k) + Math.sin(k * 3 + i) * 4, p.getZ(k) * (1 + Math.cos(k * 5 + i) * .22)); c1.set(y > .55 ? 0xffffff : 0x7f97c9).lerp(c2.set(0xb9cdf0), .3).toArray(tints, k * 3) }
-    g.setAttribute('color', new T.BufferAttribute(tints, 3))
-    const m = new T.Mesh(g, peakPaint), a = -2.5 + i / 21 * 5
-    m.position.set(Math.sin(a) * 315, -66, -Math.cos(a) * 315)
-    peaks.add(m)
-  }
+  const skyOf = (i: number) => look.sky ? storms[i] : { low: hours[i][2], mid: hours[i][2], high: hours[i][1], sun: hours[i][3], dark: 0, lit: 0, under: hours[i][2], stars: i === 4 ? 1 : 0 }
+  // The run drops towards a fjord that is always a few hundred metres further down.
+  const storm = new Storm(renderer, scene, {
+    palette: skyOf(0), clear: clearDay, radius: 900, sunAt: [-.42, .16, -1], touch, calm, mist: [.0019, .012, 0], rain: { drops: 3000, area: 30, box: [36, 22, 40], fall: [3.4, -11, 3], icy: .72, size: 1.15, splashes: 800 },
+    sea: { level: -130, deep: 0x08202c, shallow: 0x2f7f8c, glow: 0x59b3ac, size: 9, length: 2.6, speed: .8, frothy: 1.25, near: 60, far: 1150, around: 130, rows: 90 }, grade: { exposure: 1.14, contrast: 1.16, colour: 1.18, shadows: [.9, .98, 1.14], lights: [1.03, 1, .96], edge: .3, bloom: .42, from: 1.5 },
+  })
+  storm.light({ at: [0, 0, 0], tint: 0xff9440, power: 34, reach: 30, haze: .0016 })
+  const peaks = range(storm)
   scene.add(peaks)
 
   // Snow: rows are pinned to the slope, so nothing swims as the mesh follows the rider.
-  const detail = (() => {
-    const c = document.createElement('canvas'), x = c.getContext('2d')!
-    c.width = c.height = 256
-    x.fillStyle = '#f4f8ff'
-    x.fillRect(0, 0, 256, 256)
-    for (let i = 0; i < 256; i += 8) { x.fillStyle = i % 16 ? '#edf3fd' : '#fafcff'; x.fillRect(i, 0, 4, 256) }
-    for (let i = 0; i < 900; i++) { x.fillStyle = Math.random() < .5 ? '#ffffff' : '#d9e6fb'; x.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 3, 1 + Math.random() * 3) }
-    const t = new T.CanvasTexture(c)
-    t.wrapS = t.wrapT = T.RepeatWrapping
-    t.anisotropy = 8
-    t.colorSpace = T.SRGBColorSpace
-    return t
-  })()
   const snow = new T.BufferGeometry(), place = new Float32Array(ROWS * COLS * 3), facing = new Float32Array(ROWS * COLS * 3), uv = new Float32Array(ROWS * COLS * 2), shade = new Float32Array(ROWS * COLS * 3), faces: number[] = []
   for (let r = 0; r < ROWS - 1; r++) for (let c = 0; c < COLS - 1; c++) { const a = r * COLS + c; faces.push(a, a + 1, a + COLS, a + 1, a + COLS + 1, a + COLS) }
   snow.setAttribute('position', new T.BufferAttribute(place, 3))
@@ -73,9 +51,10 @@ export const powder: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   snow.setAttribute('uv', new T.BufferAttribute(uv, 2))
   snow.setAttribute('color', new T.BufferAttribute(shade, 3))
   snow.setIndex(faces)
-  const snowPaint = new T.MeshStandardMaterial({ map: detail, vertexColors: true, roughness: .82, metalness: 0 }), slope = new T.Mesh(snow, snowPaint)
+  const snowPaint = storm.surfaces.wear(snowfall, { tile: 8, vertexColors: true, relief: 1.2, soak: .35 }), slope = new T.Mesh(snow, snowPaint)
   slope.frustumCulled = false
   slope.receiveShadow = true
+  storm.land(slope)
   scene.add(slope)
   let firstRow = -1e9
   function sculpt(row: number) {
@@ -87,7 +66,7 @@ export const powder: Build = ({ root, canvas, sound, touch, calm }): Engine => {
         const k = c - (COLS - 1) / 2, x = mid + k * 1.6 + Math.sign(k) * Math.max(0, Math.abs(k) - 11) ** 2 * .32, i = (r * COLS + c) * 3, y = height(x, s), dx = (height(x + 1, s) - height(x - 1, s)) / 2, ds = (height(x, s + 1) - height(x, s - 1)) / 2, size = Math.hypot(dx, 1, ds)
         place[i] = x; place[i + 1] = y; place[i + 2] = -s
         facing[i] = -dx / size; facing[i + 1] = 1 / size; facing[i + 2] = ds / size
-        uv[i / 3 * 2] = x * .11; uv[i / 3 * 2 + 1] = s * .11
+        uv[i / 3 * 2] = x; uv[i / 3 * 2 + 1] = s
         const groomed = Math.abs(x - mid) < SIDE - 1 ? 1 : .93, dip = clamp(1 + (ds + .37) * .32 - Math.abs(dx) * .1, .74, 1.05) * groomed
         shade[i] = dip * .97; shade[i + 1] = dip * .985; shade[i + 2] = Math.min(1, dip * 1.03)
       }
@@ -96,9 +75,9 @@ export const powder: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   }
 
   // Scenery is drawn as a handful of instanced meshes refilled when a new stretch appears.
-  const forms = buildForms(), limits: Record<Kind, number> = { tree: 460, rock: 90, coin: 320, ramp: 40, rail: 40, snowman: 60, gate: 60, star: 16, magnet: 12, shield: 12, skier: 40, ball: 16, pole: 60, arch: 4, cabin: 40, window: 40, pylon: 12, chair: 60, cable: 24 }
-  const paint = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: T.DoubleSide }), shine = new T.MeshBasicMaterial({ vertexColors: true }), bright: Kind[] = ['coin', 'star', 'magnet', 'shield', 'window'], crowds = {} as Record<Kind, T.InstancedMesh>
-  for (const kind of Object.keys(forms) as Kind[]) { const mesh = crowds[kind] = new T.InstancedMesh(forms[kind], bright.includes(kind) ? shine : paint, limits[kind]); mesh.frustumCulled = false; mesh.castShadow = !bright.includes(kind) && kind !== 'cable'; mesh.count = 0; scene.add(mesh) }
+  const forms = shapes(storm), limits: Record<Kind, number> = { tree: 460, rock: 90, coin: 320, ramp: 40, rail: 40, snowman: 60, gate: 60, star: 16, magnet: 12, shield: 12, skier: 40, ball: 16, pole: 60, arch: 4, cabin: 40, window: 40, pylon: 12, chair: 60, cable: 24 }
+  const bright: Kind[] = ['coin', 'star', 'magnet', 'shield', 'window'], crowds = {} as Record<Kind, T.InstancedMesh>
+  for (const kind of Object.keys(forms) as Kind[]) { const mesh = crowds[kind] = new T.InstancedMesh(forms[kind][0], forms[kind][1], limits[kind]); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = !bright.includes(kind) && kind !== 'cable'; mesh.count = 0; scene.add(mesh); if (mesh.castShadow) storm.land(mesh) }
 
   let chunks: Chunk[] = []
   // The mountain changes every few hundred metres, and an arch marks each new part.
@@ -195,26 +174,9 @@ export const powder: Build = ({ root, canvas, sound, touch, calm }): Engine => {
   }
 
   // The rider
-  const rider = new T.Group(), body = new T.Group(), board = new T.Group(), limbs: T.Mesh[] = [], cloth = (colour: number) => new T.MeshLambertMaterial({ color: colour, flatShading: true })
-  const wear: T.Mesh[][] = [[], [], [], []]
-  const piece = (g: T.BufferGeometry, colour: number, x: number, y: number, z: number, parent: T.Object3D = body, part = -1) => { const m = new T.Mesh(g, cloth(colour)); m.position.set(x, y, z); m.castShadow = true; parent.add(m); if (part >= 0) wear[part].push(m); return m }
-  piece(new T.CapsuleGeometry(.2, 1.42, 4, 10).rotateX(Math.PI / 2).scale(1, .16, 1), 0xffca29, 0, .06, 0, board, 2)
-  piece(new T.BoxGeometry(.3, .02, .5), 0xff4f6d, 0, .1, 0, board)
-  for (const z of [-.86, .86]) piece(new T.BoxGeometry(.34, .05, .2).rotateX(z > 0 ? -.5 : .5), 0xffe27a, 0, .12, z, board, 2)
-  for (const z of [-.3, .3]) { limbs.push(piece(new T.CapsuleGeometry(.12, .44, 3, 8), 0x2b3560, 0, .42, z, body, 1)); piece(new T.BoxGeometry(.3, .15, .18), 0x171b30, .03, .16, z) }
-  const torso = new T.Group()
-  torso.position.y = .72
-  body.add(torso)
-  piece(new T.CapsuleGeometry(.23, .36, 4, 10), 0xff4f6d, 0, .3, 0, torso, 0)
-  piece(new T.BoxGeometry(.5, .1, .44), 0xffffff, 0, .28, 0, torso)
-  const head = piece(new T.IcosahedronGeometry(.235, 2), 0x31d0ff, .02, .82, 0, torso, 3)
-  piece(new T.BoxGeometry(.13, .15, .36), 0x1b1035, .17, .84, 0, torso)
-  piece(new T.BoxGeometry(.04, .1, .31), 0xffa53c, .235, .84, 0, torso)
-  const arms = [-1, 1].map(side => { const g = new T.Group(); g.position.set(0, .5, side * .22); piece(new T.CapsuleGeometry(.085, .42, 3, 8).translate(0, -.26, 0), 0xe03e5c, 0, 0, 0, g, 0); piece(new T.IcosahedronGeometry(.1, 1), 0x171b30, 0, -.54, 0, g); torso.add(g); return g })
-  const scarf = [0, 1, 2, 3].map(i => piece(new T.BoxGeometry(.13, .05, .19), i % 2 ? 0xffffff : 0xffca29, 0, 0, 0, scene))
-  const dress = () => { const outfit = outfits[career.level % outfits.length]; wear.forEach((list, i) => { for (const m of list) (m.material as T.MeshLambertMaterial).color.setHex(outfit[i]) }); scarf.forEach((m, i) => (m.material as T.MeshLambertMaterial).color.setHex(i % 2 ? 0xffffff : outfit[2])) }
-  rider.add(board, body)
-  scene.add(rider)
+  const { rider, board, torso, head, arms, limbs, scarf, tip, dress: wear } = dressRider(storm), dress = () => wear(outfits[career.level % outfits.length])
+  scene.add(rider, ...scarf)
+  storm.land(rider)
 
   const trail = new T.BufferGeometry(), TRAIL = 110, track = new Float32Array(TRAIL * 6), trackFaces: number[] = []
   for (let i = 0; i < TRAIL - 1; i++) trackFaces.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
@@ -250,7 +212,7 @@ export const powder: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     say(`Rider level ${career.level + 1}`, `New outfit. Every point now counts ${Math.round(career.worth * 100)}%`)
   }
   const eye = new T.Vector3(), aim = new T.Vector3()
-  const engine: Engine = { hud, over: null, thumb: null, frame, begin, press, release, resize, dispose }
+  const engine: Engine = { hud, over: null, thumb: null, ready: () => storm.ready(camera, () => frame(0, 'still')), frame, begin, press, release, resize, dispose }
   const say = (text: string, note?: string) => { hud.banner = { id: ++banner, text, note } }
 
   function begin() {
@@ -492,28 +454,32 @@ export const powder: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     camera.lookAt(aim)
     camera.fov = lerp(camera.fov, (tall ? 74 : 62) + clamp(me.v - 14, 0, 34) * .72 + (me.boost > 0 ? 7 : 0), ease(dt, 4))
     camera.updateProjectionMatrix()
-    const day = (me.s / 1050) % hours.length, i = Math.floor(day), t = clamp((day - i - .72) / .28, 0, 1), a = hours[i], b = hours[(i + 1) % hours.length], u = dome.material.uniforms
+    const day = (me.s / 1050) % hours.length, i = Math.floor(day), t = clamp((day - i - .72) / .28, 0, 1), a = hours[i], b = hours[(i + 1) % hours.length], u = storm.sky.uniforms, night = i === 4 ? 1 - t : i === 3 ? t : 0, dim = look.sky ? .46 : 1
     if (i !== hour && !demo) { hour = i; say(a[0], `${Math.floor(me.s)} m`) }
-    u.top.value.setHex(a[1]).lerp(c1.setHex(b[1]), t)
-    u.low.value.setHex(a[2]).lerp(c1.setHex(b[2]), t)
-    u.sun.value.setHex(a[3]).lerp(c1.setHex(b[3]), t)
-    u.night.value = (i === 4 ? 1 - t : i === 3 ? t : 0)
-    u.t.value = performance.now() / 1000
-    ;(scene.fog as T.Fog).color.copy(u.low.value).lerp(c1.setHex(0xffffff), .12)
+    storm.sky.set(skyOf(i))
+    storm.sky.set(skyOf((i + 1) % hours.length), t)
+    ;(scene.fog as T.Fog).color.copy(u.uLow.value).lerp(c1.setHex(0xffffff), .12)
     snowPaint.color.setHex(a[4]).lerp(c1.setHex(b[4]), t)
-    sun.color.copy(u.sun.value)
-    sun.intensity = lerp(a[5], b[5], t)
-    sky.intensity = lerp(1.65, .95, u.night.value)
-    sky.color.copy(u.top.value).lerp(c1.setHex(0xffffff), .55)
-    peakPaint.color.copy(u.low.value).lerp(c1.setHex(0xffffff), .45)
-    dome.position.copy(camera.position)
-    peaks.position.set(camera.position.x, camera.position.y - 26, camera.position.z)
+    sun.color.copy(u.uSunTint.value)
+    sun.intensity = lerp(a[5], b[5], t) * dim
+    sky.intensity = lerp(1.65, .95, night) * (look.sky ? .12 : 1)
+    sky.color.copy(u.uHigh.value).lerp(c1.setHex(0xffffff), .55)
+    peaks.position.set(camera.position.x, storm.tide + 22, camera.position.z)
     sun.position.set(me.x - 26, me.y + 38, -me.s - 24)
     sun.target.position.set(me.x, me.y - 4, -me.s - 11)
+    storm.tide = -(me.s + 218) * .37
+    storm.air.uMist.value.z = me.y - 34
+    storm.air.uKeyTint.value.copy(sun.color).multiplyScalar(sun.intensity * .7)
+    // Held a little above the flare, so the glow lands on the snow around the rider and not only on the rider.
+    tip.getWorldPosition(storm.lamp.position)
+    storm.lamp.position.y += 1.7
   }
 
   function weather(dt: number) {
     const f = flakes.geometry.attributes.position as T.BufferAttribute, w = wall.geometry.attributes.position as T.BufferAttribute
+    if (look.sky) { motes.light.value.copy(storm.sky.soft); flakes.material.color.copy(storm.sky.soft); (wall.material as T.PointsMaterial).color.copy(storm.sky.soft) }
+    motes.lampAt.value.copy(storm.lamp.position)
+    motes.lampTint.value.copy(storm.air.uLampTint.value).multiplyScalar(.5)
     motes.frame(dt, canvas.height / 2 / Math.tan(camera.fov * Math.PI / 360))
     for (let i = 0; i < f.count; i++) {
       let x = f.getX(i), y = f.getY(i), z = f.getZ(i)
@@ -533,13 +499,11 @@ export const powder: Build = ({ root, canvas, sound, touch, calm }): Engine => {
     }
   }
 
-  let quality = 1, slow = 0
   function resize() {
     const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight)
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, touch ? 1.5 : 1.8, Math.sqrt(2_700_000 / (w * h))) * quality)
-    renderer.setSize(w, h, false)
     camera.aspect = w / h
     camera.updateProjectionMatrix()
+    storm.resize(w, h, Math.min(devicePixelRatio || 1, touch ? 1.5 : 1.8, Math.sqrt(2_700_000 / (w * h))))
   }
   function frame(dt: number, phase: 'demo' | 'live' | 'still') {
     const real = dt, demo = phase === 'demo'
@@ -562,13 +526,15 @@ export const powder: Build = ({ root, canvas, sound, touch, calm }): Engine => {
       if (magnet > 0) hud.bars.push({ label: 'Magnet', value: Math.round(magnet / 9 * 30) / 30, tone: '#ff7a96' })
       if (me.boost > 0) hud.bars.push({ label: 'Turbo', value: Math.round(Math.min(1, me.boost / 3) * 30) / 30, tone: '#6ff0ff' })
     }
-    renderer.render(scene, camera)
-    if (real > .03 && quality > .5 && ++slow > 45) { slow = 0; quality *= .84; if (quality < .75) renderer.shadowMap.enabled = false; resize() } else if (real < .02) slow = Math.max(0, slow - 1)
+    camera.updateMatrixWorld()
+    storm.frame(dt, v1.set(me.x, me.y, -me.s - 9), camera, v2.set(0, 0, -me.v * .32))
+    storm.render(camera)
+    storm.pace.sample(real)
   }
   function dispose() {
     pad.dispose()
     scene.traverse(node => { const mesh = node as T.Mesh; mesh.geometry?.dispose(); for (const p of [mesh.material].flat()) p?.dispose() })
-    detail.dispose()
+    storm.dispose()
     soft.dispose()
     renderer.dispose()
     renderer.forceContextLoss()

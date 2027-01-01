@@ -21,6 +21,7 @@
 !client/src/games/*.tsx
 !client/src/games/*.css
 !client/src/scene/*.ts
+!client/src/storm/*.ts
 !client/src/coins/*.ts
 !client/src/coins/*.tsx
 !client/src/coins/*.css
